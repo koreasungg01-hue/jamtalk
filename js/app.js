@@ -1,21 +1,47 @@
 
-const screen = document.querySelector("#screen");
+import { auth } from "./database/firebase.js";
 
-let currentPage = "login";
+import {
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+
+import {
+  signup,
+  login,
+  googleLogin,
+  logout
+} from "./auth/auth.js";
+
+const screen = document.querySelector("#screen");
+const topActions = document.querySelector("#topActions");
+
 let currentChat = "친구";
+
 let messages = {
   "친구": [
     { text: "안녕! 잼톡에 온 걸 환영해!", mine: false },
-    { text: "아직 개발 초기 버전이야.", mine: false }
+    { text: "잼톡 개발이 시작됐어!", mine: false }
   ],
   "개발팀": [
-    { text: "잼톡 개발 시작!", mine: false }
+    { text: "잼톡 개발팀 대화방입니다.", mine: false }
   ]
 };
 
-function renderLogin() {
-  currentPage = "login";
+function showError(error) {
+  const messages = {
+    "auth/email-already-in-use": "이미 사용 중인 이메일입니다.",
+    "auth/invalid-email": "이메일 형식이 올바르지 않습니다.",
+    "auth/weak-password": "비밀번호를 더 안전하게 설정해 주세요.",
+    "auth/invalid-credential": "이메일 또는 비밀번호가 올바르지 않습니다.",
+    "auth/popup-closed-by-user": "Google 로그인이 취소됐습니다.",
+    "auth/unauthorized-domain": "Firebase에서 이 도메인을 허용해야 합니다.",
+    "permission-denied": "데이터베이스 접근 권한이 없습니다."
+  };
 
+  alert(messages[error.code] || error.message || "오류가 발생했습니다.");
+}
+
+function renderLogin() {
   screen.innerHTML = `
     <div class="auth-layout">
       <div class="auth-card">
@@ -26,9 +52,9 @@ function renderLogin() {
 
         <form id="loginForm">
           <div class="field">
-            <label>이메일 또는 아이디</label>
-            <input id="loginId" required
-              placeholder="이메일 또는 아이디">
+            <label>이메일</label>
+            <input id="loginId" type="email"
+              required placeholder="이메일 주소">
           </div>
 
           <div class="field">
@@ -37,7 +63,9 @@ function renderLogin() {
               required placeholder="비밀번호">
           </div>
 
-          <button class="primary-btn">로그인</button>
+          <button class="primary-btn" id="loginSubmit">
+            로그인
+          </button>
         </form>
 
         <button class="google-btn" id="googleLogin">
@@ -48,29 +76,42 @@ function renderLogin() {
           <button class="text-btn" id="signupLink">
             회원가입
           </button>
-          <span>계정 찾기</span>
         </div>
       </div>
     </div>
   `;
 
-  document.querySelector("#loginForm").addEventListener(
-    "submit", event => {
-      event.preventDefault();
-      alert("로그인은 아직 Firebase 연결 전입니다.");
-    }
-  );
+  document.querySelector("#loginForm").onsubmit = async event => {
+    event.preventDefault();
 
-  document.querySelector("#googleLogin").onclick = () => {
-    alert("Google 로그인은 Firebase 연결 후 사용할 수 있습니다.");
+    const button = document.querySelector("#loginSubmit");
+    button.disabled = true;
+    button.textContent = "로그인 중...";
+
+    try {
+      await login(
+        document.querySelector("#loginId").value.trim(),
+        document.querySelector("#loginPassword").value
+      );
+    } catch (error) {
+      showError(error);
+      button.disabled = false;
+      button.textContent = "로그인";
+    }
+  };
+
+  document.querySelector("#googleLogin").onclick = async () => {
+    try {
+      await googleLogin();
+    } catch (error) {
+      showError(error);
+    }
   };
 
   document.querySelector("#signupLink").onclick = renderSignup;
 }
 
 function renderSignup() {
-  currentPage = "signup";
-
   screen.innerHTML = `
     <div class="auth-layout">
       <div class="auth-card">
@@ -82,21 +123,27 @@ function renderSignup() {
         <form id="signupForm">
           <div class="field">
             <label>사용자 아이디</label>
-            <input required placeholder="사용할 아이디">
+            <input id="signupUsername"
+              required minlength="2" maxlength="20"
+              placeholder="사용할 아이디">
           </div>
 
           <div class="field">
             <label>이메일</label>
-            <input type="email" required placeholder="이메일 주소">
+            <input id="signupEmail"
+              type="email" required placeholder="이메일 주소">
           </div>
 
           <div class="field">
             <label>비밀번호</label>
-            <input type="password" required minlength="8"
-              placeholder="8자 이상 비밀번호">
+            <input id="signupPassword"
+              type="password" required minlength="8"
+              placeholder="8자 이상">
           </div>
 
-          <button class="primary-btn">가입하기</button>
+          <button class="primary-btn" id="signupSubmit">
+            가입하기
+          </button>
         </form>
 
         <div class="auth-links">
@@ -108,17 +155,36 @@ function renderSignup() {
     </div>
   `;
 
-  document.querySelector("#signupForm").onsubmit = event => {
+  document.querySelector("#signupForm").onsubmit = async event => {
     event.preventDefault();
-    alert("회원가입은 아직 Firebase 연결 전입니다.");
+
+    const username = document.querySelector("#signupUsername").value.trim();
+    const email = document.querySelector("#signupEmail").value.trim();
+    const password = document.querySelector("#signupPassword").value;
+
+    const button = document.querySelector("#signupSubmit");
+
+    if (username.length < 2) {
+      alert("아이디는 2글자 이상이어야 합니다.");
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "가입 중...";
+
+    try {
+      await signup(username, email, password);
+    } catch (error) {
+      showError(error);
+      button.disabled = false;
+      button.textContent = "가입하기";
+    }
   };
 
   document.querySelector("#loginLink").onclick = renderLogin;
 }
 
-function renderChat() {
-  currentPage = "chat";
-
+function renderChat(user) {
   screen.innerHTML = `
     <div class="chat-layout">
       <aside class="sidebar">
@@ -131,9 +197,9 @@ function renderChat() {
           ${["친구", "개발팀"].map(name => `
             <div class="chat-item ${currentChat === name ? "active" : ""}"
                  data-name="${name}">
-              <div class="avatar">${name[0]}</div>
+              <div class="avatar">${escapeHTML(name[0])}</div>
               <div class="chat-info">
-                <div class="chat-name">${name}</div>
+                <div class="chat-name">${escapeHTML(name)}</div>
                 <div class="chat-preview">대화를 시작해 보세요.</div>
               </div>
             </div>
@@ -143,14 +209,15 @@ function renderChat() {
 
       <section class="chat-main">
         <div class="chat-header">
-          ${currentChat}
+          ${escapeHTML(currentChat)}
         </div>
 
         <div class="messages" id="messages"></div>
 
         <form class="message-input" id="messageForm">
-          <input id="messageText" placeholder="메시지를 입력하세요..."
-                 autocomplete="off">
+          <input id="messageText"
+            placeholder="메시지를 입력하세요..."
+            autocomplete="off">
           <button class="send-btn">전송</button>
         </form>
       </section>
@@ -160,7 +227,7 @@ function renderChat() {
   document.querySelectorAll(".chat-item").forEach(item => {
     item.onclick = () => {
       currentChat = item.dataset.name;
-      renderChat();
+      renderChat(user);
     };
   });
 
@@ -182,10 +249,25 @@ function renderChat() {
   };
 
   renderMessages();
+
+  topActions.innerHTML = `
+    <span class="online-dot"></span>
+    <span>${escapeHTML(user.displayName || user.email || "사용자")}</span>
+    <button id="logoutButton" class="text-btn">로그아웃</button>
+  `;
+
+  document.querySelector("#logoutButton").onclick = async () => {
+    try {
+      await logout();
+    } catch (error) {
+      showError(error);
+    }
+  };
 }
 
 function renderMessages() {
   const container = document.querySelector("#messages");
+  if (!container) return;
 
   container.innerHTML = messages[currentChat].map(message => `
     <div class="message ${message.mine ? "mine" : ""}">
@@ -197,7 +279,7 @@ function renderMessages() {
 }
 
 function escapeHTML(value) {
-  return value.replace(/[&<>"']/g, char => ({
+  return String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
@@ -206,4 +288,14 @@ function escapeHTML(value) {
   })[char]);
 }
 
-renderLogin();
+onAuthStateChanged(auth, user => {
+  if (user) {
+    renderChat(user);
+  } else {
+    topActions.innerHTML = `
+      <span class="online-dot"></span>
+      <span>잼톡</span>
+    `;
+    renderLogin();
+  }
+});
