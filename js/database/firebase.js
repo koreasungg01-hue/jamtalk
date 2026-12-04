@@ -4,7 +4,7 @@ import { getAuth } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-aut
 import { getDatabase } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js";
 
 const firebaseConfig = {
-  apiKey: "여기에 기존 Firebase API 키",
+  apiKey: "AIzaSyBeB7t0ERtrFsfUPn05fY_aZQZ-9lqx5V4",
   authDomain: "jamtalk-f5331.firebaseapp.com",
   databaseURL: "https://jamtalk-f5331-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "jamtalk-f5331",
