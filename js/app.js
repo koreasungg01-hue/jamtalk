@@ -1,301 +1,604 @@
 
-import { auth } from "./database/firebase.js";
+import { auth, db } from "./database/firebase.js";
+
+import {
+  login,
+  signup,
+  googleLogin,
+  logout
+} from "./auth/auth.js";
 
 import {
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
 import {
-  signup,
-  login,
-  googleLogin,
-  logout
-} from "./auth/auth.js";
+  ref,
+  push,
+  set,
+  query,
+  orderByChild,
+  limitToLast,
+  onChildAdded,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js";
 
-const screen = document.querySelector("#screen");
-const topActions = document.querySelector("#topActions");
+const screen = document.getElementById("screen");
 
-let currentChat = "친구";
+let stopMessages = null;
+let currentUser = null;
 
-let messages = {
-  "친구": [
-    { text: "안녕! 잼톡에 온 걸 환영해!", mine: false },
-    { text: "잼톡 개발이 시작됐어!", mine: false }
-  ],
-  "개발팀": [
-    { text: "잼톡 개발팀 대화방입니다.", mine: false }
-  ]
-};
+// ------------------------------
+// 디자인
+// ------------------------------
 
-function showError(error) {
-  const messages = {
-    "auth/email-already-in-use": "이미 사용 중인 이메일입니다.",
-    "auth/invalid-email": "이메일 형식이 올바르지 않습니다.",
-    "auth/weak-password": "비밀번호를 더 안전하게 설정해 주세요.",
-    "auth/invalid-credential": "이메일 또는 비밀번호가 올바르지 않습니다.",
-    "auth/popup-closed-by-user": "Google 로그인이 취소됐습니다.",
-    "auth/unauthorized-domain": "Firebase에서 이 도메인을 허용해야 합니다.",
-    "permission-denied": "데이터베이스 접근 권한이 없습니다."
-  };
+const style = document.createElement("style");
 
-  alert(messages[error.code] || error.message || "오류가 발생했습니다.");
+style.textContent = `
+* {
+  box-sizing: border-box;
 }
 
-function renderLogin() {
+body {
+  margin: 0;
+  background: #f3f6fc;
+  color: #202b3c;
+  font-family: Arial, sans-serif;
+}
+
+button, input {
+  font: inherit;
+}
+
+.jam-container {
+  width: 100%;
+  max-width: 480px;
+  margin: 45px auto;
+  padding: 24px;
+}
+
+.jam-logo {
+  color: #2878f0;
+  font-size: 30px;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+.jam-subtitle {
+  color: #8793a5;
+  margin-bottom: 28px;
+}
+
+.jam-card {
+  background: white;
+  border-radius: 20px;
+  padding: 25px;
+  box-shadow: 0 8px 35px rgba(30, 60, 100, .07);
+}
+
+.jam-card h2 {
+  margin-top: 0;
+}
+
+.jam-input {
+  width: 100%;
+  padding: 14px;
+  border: 1px solid #dce4ef;
+  border-radius: 11px;
+  margin: 7px 0;
+  outline: none;
+}
+
+.jam-input:focus {
+  border-color: #2878f0;
+}
+
+.jam-button {
+  width: 100%;
+  padding: 14px;
+  border: none;
+  border-radius: 11px;
+  background: #2878f0;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+  margin-top: 10px;
+}
+
+.jam-button:hover {
+  background: #1554b8;
+}
+
+.jam-google {
+  background: white;
+  color: #333;
+  border: 1px solid #dce4ef;
+}
+
+.jam-switch {
+  text-align: center;
+  color: #2878f0;
+  cursor: pointer;
+  margin-top: 20px;
+}
+
+.jam-error {
+  color: #e04444;
+  font-size: 13px;
+  margin-top: 10px;
+  line-height: 1.5;
+}
+
+.jam-chat {
+  max-width: 850px;
+  height: min(780px, calc(100dvh - 30px));
+  margin: 15px auto;
+  background: white;
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 8px 35px rgba(30, 60, 100, .08);
+}
+
+.jam-chat-header {
+  background: white;
+  padding: 18px 22px;
+  border-bottom: 1px solid #edf0f5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.jam-chat-title {
+  color: #2878f0;
+  font-size: 23px;
+  font-weight: 800;
+}
+
+.jam-chat-user {
+  font-size: 13px;
+  color: #8290a3;
+  margin-top: 4px;
+}
+
+.jam-logout {
+  border: 1px solid #e2e8f0;
+  background: white;
+  border-radius: 9px;
+  padding: 9px 13px;
+  cursor: pointer;
+}
+
+.jam-room-info {
+  padding: 13px 20px;
+  background: #f7f9fd;
+  border-bottom: 1px solid #edf0f5;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.jam-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  background: #f8faff;
+}
+
+.jam-message {
+  max-width: 80%;
+  align-self: flex-start;
+}
+
+.jam-message.mine {
+  align-self: flex-end;
+}
+
+.jam-message-name {
+  font-size: 12px;
+  color: #7d8ba0;
+  margin: 0 0 5px 4px;
+}
+
+.jam-message.mine .jam-message-name {
+  text-align: right;
+}
+
+.jam-bubble {
+  background: white;
+  border: 1px solid #edf0f5;
+  border-radius: 5px 15px 15px 15px;
+  padding: 11px 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.jam-message.mine .jam-bubble {
+  background: #2878f0;
+  color: white;
+  border: none;
+  border-radius: 15px 5px 15px 15px;
+}
+
+.jam-time {
+  font-size: 10px;
+  color: #9aa5b5;
+  margin-top: 4px;
+}
+
+.jam-message.mine .jam-time {
+  text-align: right;
+}
+
+.jam-send-area {
+  display: flex;
+  gap: 9px;
+  padding: 15px;
+  border-top: 1px solid #edf0f5;
+  background: white;
+}
+
+.jam-send-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #dce4ef;
+  border-radius: 12px;
+  padding: 13px;
+  outline: none;
+}
+
+.jam-send-input:focus {
+  border-color: #2878f0;
+}
+
+.jam-send-button {
+  border: none;
+  border-radius: 12px;
+  padding: 0 21px;
+  background: #2878f0;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.jam-empty {
+  text-align: center;
+  color: #9aa5b5;
+  margin: auto;
+  line-height: 1.8;
+}
+
+@media (max-width: 600px) {
+  .jam-container {
+    margin: 20px auto;
+    padding: 15px;
+  }
+
+  .jam-chat {
+    height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .jam-message {
+    max-width: 88%;
+  }
+}
+`;
+
+document.head.appendChild(style);
+
+// ------------------------------
+// 로그인 화면
+// ------------------------------
+
+function showLogin() {
   screen.innerHTML = `
-    <div class="auth-layout">
-      <div class="auth-card">
-        <div class="auth-title">잼톡에 오신 것을 환영합니다!</div>
-        <div class="auth-description">
-          친구들과 자유롭게 대화해 보세요.
+    <div class="jam-container">
+      <div class="jam-logo">잼톡!</div>
+      <div class="jam-subtitle">친구들과 편하게 대화하는 공간</div>
+
+      <div class="jam-card">
+        <h2 id="formTitle">로그인</h2>
+
+        <div id="nameArea" style="display:none">
+          <input
+            id="username"
+            class="jam-input"
+            placeholder="닉네임"
+            maxlength="30"
+          >
         </div>
 
-        <form id="loginForm">
-          <div class="field">
-            <label>이메일</label>
-            <input id="loginId" type="email"
-              required placeholder="이메일 주소">
-          </div>
+        <input
+          id="email"
+          class="jam-input"
+          type="email"
+          placeholder="이메일"
+        >
 
-          <div class="field">
-            <label>비밀번호</label>
-            <input id="loginPassword" type="password"
-              required placeholder="비밀번호">
-          </div>
+        <input
+          id="password"
+          class="jam-input"
+          type="password"
+          placeholder="비밀번호"
+        >
 
-          <button class="primary-btn" id="loginSubmit">
-            로그인
-          </button>
-        </form>
+        <button class="jam-button" id="submitButton">
+          로그인
+        </button>
 
-        <button class="google-btn" id="googleLogin">
+        <button class="jam-button jam-google" id="googleButton">
           Google로 로그인
         </button>
 
-        <div class="auth-links">
-          <button class="text-btn" id="signupLink">
-            회원가입
-          </button>
+        <div class="jam-switch" id="switchButton">
+          계정이 없으신가요? 회원가입
         </div>
+
+        <div class="jam-error" id="error"></div>
       </div>
     </div>
   `;
 
-  document.querySelector("#loginForm").onsubmit = async event => {
-    event.preventDefault();
+  let isSignup = false;
 
-    const button = document.querySelector("#loginSubmit");
-    button.disabled = true;
-    button.textContent = "로그인 중...";
+  const title = document.getElementById("formTitle");
+  const nameArea = document.getElementById("nameArea");
+  const submitButton = document.getElementById("submitButton");
+  const switchButton = document.getElementById("switchButton");
+  const error = document.getElementById("error");
+
+  switchButton.onclick = () => {
+    isSignup = !isSignup;
+
+    title.textContent = isSignup ? "회원가입" : "로그인";
+    nameArea.style.display = isSignup ? "block" : "none";
+
+    submitButton.textContent = isSignup ? "회원가입" : "로그인";
+
+    switchButton.textContent = isSignup
+      ? "이미 계정이 있으신가요? 로그인"
+      : "계정이 없으신가요? 회원가입";
+
+    error.textContent = "";
+  };
+
+  submitButton.onclick = async () => {
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    const username = document.getElementById("username").value.trim();
+
+    error.textContent = "";
 
     try {
-      await login(
-        document.querySelector("#loginId").value.trim(),
-        document.querySelector("#loginPassword").value
-      );
-    } catch (error) {
-      showError(error);
-      button.disabled = false;
-      button.textContent = "로그인";
+      submitButton.disabled = true;
+
+      if (isSignup) {
+        if (!username) {
+          throw new Error("닉네임을 입력해 주세요.");
+        }
+
+        await signup(username, email, password);
+      } else {
+        await login(email, password);
+      }
+    } catch (err) {
+      error.textContent = getErrorMessage(err);
+    } finally {
+      submitButton.disabled = false;
     }
   };
 
-  document.querySelector("#googleLogin").onclick = async () => {
+  document.getElementById("googleButton").onclick = async () => {
+    error.textContent = "";
+
     try {
       await googleLogin();
-    } catch (error) {
-      showError(error);
+    } catch (err) {
+      error.textContent = getErrorMessage(err);
     }
   };
-
-  document.querySelector("#signupLink").onclick = renderSignup;
 }
 
-function renderSignup() {
+// ------------------------------
+// 채팅 화면
+// ------------------------------
+
+function showChat(user) {
   screen.innerHTML = `
-    <div class="auth-layout">
-      <div class="auth-card">
-        <div class="auth-title">회원가입</div>
-        <div class="auth-description">
-          새로운 잼톡 계정을 만들어 보세요.
+    <div class="jam-chat">
+
+      <header class="jam-chat-header">
+        <div>
+          <div class="jam-chat-title">잼톡!</div>
+          <div class="jam-chat-user">
+            ${escapeHTML(user.displayName || user.email || "사용자")}로 로그인
+          </div>
         </div>
 
-        <form id="signupForm">
-          <div class="field">
-            <label>사용자 아이디</label>
-            <input id="signupUsername"
-              required minlength="2" maxlength="20"
-              placeholder="사용할 아이디">
-          </div>
+        <button class="jam-logout" id="logoutButton">
+          로그아웃
+        </button>
+      </header>
 
-          <div class="field">
-            <label>이메일</label>
-            <input id="signupEmail"
-              type="email" required placeholder="이메일 주소">
-          </div>
+      <div class="jam-room-info">
+        🌐 전체 채팅방
+      </div>
 
-          <div class="field">
-            <label>비밀번호</label>
-            <input id="signupPassword"
-              type="password" required minlength="8"
-              placeholder="8자 이상">
-          </div>
-
-          <button class="primary-btn" id="signupSubmit">
-            가입하기
-          </button>
-        </form>
-
-        <div class="auth-links">
-          <button class="text-btn" id="loginLink">
-            로그인으로 돌아가기
-          </button>
+      <div class="jam-messages" id="messages">
+        <div class="jam-empty">
+          채팅 기록을 불러오는 중...
         </div>
       </div>
+
+      <form class="jam-send-area" id="sendForm">
+        <input
+          id="messageInput"
+          class="jam-send-input"
+          placeholder="메시지를 입력하세요..."
+          maxlength="500"
+          autocomplete="off"
+        >
+
+        <button class="jam-send-button" type="submit">
+          전송
+        </button>
+      </form>
+
     </div>
   `;
 
-  document.querySelector("#signupForm").onsubmit = async event => {
-    event.preventDefault();
-
-    const username = document.querySelector("#signupUsername").value.trim();
-    const email = document.querySelector("#signupEmail").value.trim();
-    const password = document.querySelector("#signupPassword").value;
-
-    const button = document.querySelector("#signupSubmit");
-
-    if (username.length < 2) {
-      alert("아이디는 2글자 이상이어야 합니다.");
-      return;
-    }
-
-    button.disabled = true;
-    button.textContent = "가입 중...";
-
+  document.getElementById("logoutButton").onclick = async () => {
     try {
-      await signup(username, email, password);
-    } catch (error) {
-      showError(error);
-      button.disabled = false;
-      button.textContent = "가입하기";
+      await logout();
+    } catch (err) {
+      alert(getErrorMessage(err));
     }
   };
 
-  document.querySelector("#loginLink").onclick = renderLogin;
-}
+  const messagesElement = document.getElementById("messages");
+  const sendForm = document.getElementById("sendForm");
+  const messageInput = document.getElementById("messageInput");
 
-function renderChat(user) {
-  screen.innerHTML = `
-    <div class="chat-layout">
-      <aside class="sidebar">
-        <div class="sidebar-title">잼톡 채팅</div>
-        <input class="search" placeholder="채팅 검색">
+  // 메시지 수신
+  const messagesQuery = query(
+    ref(db, "messages"),
+    orderByChild("createdAt"),
+    limitToLast(100)
+  );
 
-        <div class="section-label">대화 목록</div>
+  stopMessages = onChildAdded(messagesQuery, (snapshot) => {
+    const message = snapshot.val();
 
-        <div id="chatList">
-          ${["친구", "개발팀"].map(name => `
-            <div class="chat-item ${currentChat === name ? "active" : ""}"
-                 data-name="${name}">
-              <div class="avatar">${escapeHTML(name[0])}</div>
-              <div class="chat-info">
-                <div class="chat-name">${escapeHTML(name)}</div>
-                <div class="chat-preview">대화를 시작해 보세요.</div>
-              </div>
-            </div>
-          `).join("")}
-        </div>
-      </aside>
+    if (!message) return;
 
-      <section class="chat-main">
-        <div class="chat-header">
-          ${escapeHTML(currentChat)}
-        </div>
+    const empty = messagesElement.querySelector(".jam-empty");
+    if (empty) empty.remove();
 
-        <div class="messages" id="messages"></div>
+    const isMine = message.uid === user.uid;
 
-        <form class="message-input" id="messageForm">
-          <input id="messageText"
-            placeholder="메시지를 입력하세요..."
-            autocomplete="off">
-          <button class="send-btn">전송</button>
-        </form>
-      </section>
-    </div>
-  `;
+    const messageElement = document.createElement("div");
 
-  document.querySelectorAll(".chat-item").forEach(item => {
-    item.onclick = () => {
-      currentChat = item.dataset.name;
-      renderChat(user);
-    };
+    messageElement.className =
+      "jam-message" + (isMine ? " mine" : "");
+
+    const date = message.createdAt
+      ? new Date(message.createdAt)
+      : new Date();
+
+    const time = date.toLocaleTimeString("ko-KR", {
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+
+    messageElement.innerHTML = `
+      <div class="jam-message-name"></div>
+      <div class="jam-bubble"></div>
+      <div class="jam-time"></div>
+    `;
+
+    messageElement.querySelector(".jam-message-name").textContent =
+      message.name || "사용자";
+
+    messageElement.querySelector(".jam-bubble").textContent =
+      message.text || "";
+
+    messageElement.querySelector(".jam-time").textContent = time;
+
+    messagesElement.appendChild(messageElement);
+    messagesElement.scrollTop = messagesElement.scrollHeight;
   });
 
-  document.querySelector("#messageForm").onsubmit = event => {
+  // 메시지 전송
+  sendForm.onsubmit = async (event) => {
     event.preventDefault();
 
-    const input = document.querySelector("#messageText");
-    const text = input.value.trim();
+    const text = messageInput.value.trim();
 
     if (!text) return;
 
-    messages[currentChat].push({
-      text,
-      mine: true
-    });
+    if (text.length > 500) {
+      alert("메시지는 500자까지 보낼 수 있어요.");
+      return;
+    }
 
-    renderMessages();
-    input.value = "";
-  };
+    const button = sendForm.querySelector("button");
+    button.disabled = true;
 
-  renderMessages();
-
-  topActions.innerHTML = `
-    <span class="online-dot"></span>
-    <span>${escapeHTML(user.displayName || user.email || "사용자")}</span>
-    <button id="logoutButton" class="text-btn">로그아웃</button>
-  `;
-
-  document.querySelector("#logoutButton").onclick = async () => {
     try {
-      await logout();
-    } catch (error) {
-      showError(error);
+      const newMessage = push(ref(db, "messages"));
+
+      await set(newMessage, {
+        uid: user.uid,
+        name: user.displayName || "사용자",
+        text: text,
+        createdAt: serverTimestamp()
+      });
+
+      messageInput.value = "";
+      messageInput.focus();
+
+    } catch (err) {
+      alert("메시지 전송 실패: " + getErrorMessage(err));
+    } finally {
+      button.disabled = false;
     }
   };
 }
 
-function renderMessages() {
-  const container = document.querySelector("#messages");
-  if (!container) return;
+// ------------------------------
+// 오류 메시지
+// ------------------------------
 
-  container.innerHTML = messages[currentChat].map(message => `
-    <div class="message ${message.mine ? "mine" : ""}">
-      ${escapeHTML(message.text)}
-    </div>
-  `).join("");
+function getErrorMessage(error) {
+  const code = error.code || "";
 
-  container.scrollTop = container.scrollHeight;
+  const messages = {
+    "auth/email-already-in-use": "이미 가입된 이메일입니다.",
+    "auth/invalid-email": "이메일 주소를 확인해 주세요.",
+    "auth/weak-password": "비밀번호가 너무 짧습니다.",
+    "auth/invalid-credential": "이메일 또는 비밀번호가 올바르지 않습니다.",
+    "auth/popup-closed-by-user": "Google 로그인 창이 닫혔습니다.",
+    "auth/unauthorized-domain": "Firebase 승인 도메인을 확인해 주세요.",
+    "PERMISSION_DENIED": "데이터베이스 접근 권한이 없습니다."
+  };
+
+  return messages[code] || error.message || "알 수 없는 오류가 발생했습니다.";
 }
+
+// ------------------------------
+// HTML 안전 처리
+// ------------------------------
 
 function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#039;"
-  })[char]);
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }
 
-onAuthStateChanged(auth, user => {
+// ------------------------------
+// 로그인 상태 감지
+// ------------------------------
+
+onAuthStateChanged(auth, (user) => {
+  if (stopMessages) {
+    stopMessages();
+    stopMessages = null;
+  }
+
+  currentUser = user;
+
   if (user) {
-    renderChat(user);
+    showChat(user);
   } else {
-    topActions.innerHTML = `
-      <span class="online-dot"></span>
-      <span>잼톡</span>
-    `;
-    renderLogin();
+    showLogin();
   }
 });
