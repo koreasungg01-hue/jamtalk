@@ -1,4 +1,3 @@
-
 import { auth, db } from "../database/firebase.js";
 
 import {
@@ -11,73 +10,70 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
 import {
-  doc,
-  getDoc,
-  setDoc,
+  ref,
+  set,
+  get,
   serverTimestamp
-} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js";
 
-const googleProvider = new GoogleAuthProvider();
-
+// 이메일 회원가입
 export async function signup(username, email, password) {
-  const credential = await createUserWithEmailAndPassword(
+  const result = await createUserWithEmailAndPassword(
     auth,
     email,
     password
   );
 
-  const user = credential.user;
+  const user = result.user;
 
   await updateProfile(user, {
     displayName: username
   });
 
-  await setDoc(doc(db, "users", user.uid), {
+  await set(ref(db, `users/${user.uid}`), {
     uid: user.uid,
-    username,
-    email: user.email,
-    photoURL: null,
-    provider: "password",
-    createdAt: serverTimestamp()
+    username: username,
+    email: email,
+    createdAt: Date.now()
   });
 
   return user;
 }
 
+// 이메일 로그인
 export async function login(email, password) {
-  const credential = await signInWithEmailAndPassword(
+  const result = await signInWithEmailAndPassword(
     auth,
     email,
     password
   );
 
-  return credential.user;
+  return result.user;
 }
 
+// 구글 로그인
 export async function googleLogin() {
-  const credential = await signInWithPopup(
-    auth,
-    googleProvider
-  );
+  const provider = new GoogleAuthProvider();
 
-  const user = credential.user;
-  const userRef = doc(db, "users", user.uid);
-  const snapshot = await getDoc(userRef);
+  const result = await signInWithPopup(auth, provider);
+  const user = result.user;
+
+  const userRef = ref(db, `users/${user.uid}`);
+  const snapshot = await get(userRef);
 
   if (!snapshot.exists()) {
-    await setDoc(userRef, {
+    await set(userRef, {
       uid: user.uid,
-      username: user.displayName || "잼톡 사용자",
+      username: user.displayName || "사용자",
       email: user.email,
-      photoURL: user.photoURL || null,
-      provider: "google",
-      createdAt: serverTimestamp()
+      createdAt: Date.now()
     });
   }
 
   return user;
 }
 
+// 로그아웃
 export async function logout() {
   await signOut(auth);
 }
