@@ -1,3 +1,4 @@
+
 @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;500;600;700;800&display=swap');
 
 :root {
@@ -380,7 +381,7 @@ button:focus-visible, input:focus-visible {
   gap: 8px;
 }
 
-/* 메시지 스크롤 영역 */
+/* 메시지 영역 */
 
 .messages-area {
   flex: 1;
@@ -502,6 +503,30 @@ button:focus-visible, input:focus-visible {
 
 .send-button:hover { background: var(--blue-dark); }
 
+/* 입력창 전화 버튼 */
+
+.call-picker-button {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 13px;
+  background: var(--blue-light);
+  color: var(--blue);
+  font-size: 21px;
+  transition: .2s;
+}
+
+.call-picker-button:hover {
+  color: white;
+  background: var(--blue);
+  transform: translateY(-1px);
+}
+
+.call-picker-button:active {
+  transform: scale(.94);
+}
+
 /* 이모지 */
 
 .emoji-panel {
@@ -555,10 +580,7 @@ button:focus-visible, input:focus-visible {
 }
 
 .friends-heading h2 { margin: 0; }
-
-.friends-heading .primary-button {
-  width: auto;
-}
+.friends-heading .primary-button { width: auto; }
 
 .friend-section { margin: 25px 0; }
 
@@ -633,7 +655,7 @@ button:focus-visible, input:focus-visible {
   flex-shrink: 0;
 }
 
-/* 모바일 화면 전환 버튼 */
+/* 모바일 화면 전환 */
 
 .mobile-back-button {
   display: none;
@@ -710,27 +732,42 @@ button:focus-visible, input:focus-visible {
 
   .sidebar-header { padding: 17px 14px 10px; }
 
-  .mobile-back-button { display: inline-grid; place-items: center; }
+  .mobile-back-button {
+    display: inline-grid;
+    place-items: center;
+  }
 
-  .chat-header { min-height: 68px; padding: 9px 12px; }
+  .chat-header {
+    min-height: 68px;
+    padding: 9px 12px;
+  }
 
   .messages-area { padding: 18px 12px; }
-
   .composer { padding: 8px; }
-
   .message-row { max-width: 90%; }
-
   .friends-page { padding: 20px 15px; }
 }
 
 @media (max-width: 420px) {
   .auth-card { padding: 26px 21px; }
-  .friends-heading { align-items: flex-start; flex-direction: column; }
+
+  .friends-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
   .friends-heading .primary-button { width: 100%; }
+
   .friend-card { gap: 8px; padding: 9px; }
   .friend-card button { padding: 0 8px; }
   .send-button { min-width: 48px; }
+
+  .composer { gap: 5px; }
+  #emojiButton { width: 36px; }
+  .call-picker-button { width: 38px; }
 }
+
+/* 접근성 */
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -739,7 +776,6 @@ button:focus-visible, input:focus-visible {
     scroll-behavior: auto !important;
   }
 }
-
 
 /* =====================================
    JAMTALK VOICE CALL
@@ -763,6 +799,7 @@ button:focus-visible, input:focus-visible {
 }
 
 .call-card {
+  position: relative;
   width: min(100%, 390px);
   min-height: 490px;
   padding: 42px 28px 34px;
@@ -807,12 +844,14 @@ button:focus-visible, input:focus-visible {
   margin: 8px 0 0;
   color: #8490a3;
   font-size: 14px;
+  line-height: 1.5;
 }
 
 .call-duration {
   min-height: 20px;
   color: #2878f0;
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .call-controls,
@@ -883,9 +922,101 @@ button:focus-visible, input:focus-visible {
   transform: scale(0.92);
 }
 
-.call-header-button {
+/* 친구 선택 전화창 */
+
+.call-picker-card {
+  min-height: 420px;
+  max-height: min(680px, 90dvh);
+  justify-content: flex-start;
+  gap: 18px;
+  padding-top: 48px;
+  overflow: hidden;
+}
+
+.call-picker-card h2 {
+  margin-top: 12px;
+  font-size: 24px;
+}
+
+.call-picker-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f3f7;
+  color: #657187;
+  font-size: 17px;
+}
+
+.call-picker-close:hover {
+  color: var(--blue);
+  background: var(--blue-light);
+}
+
+.call-friend-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-y: auto;
+  min-height: 0;
+  max-height: 330px;
+  padding: 2px;
+}
+
+.call-friend-item {
+  width: 100%;
+  min-height: 65px;
+  padding: 10px 14px;
+  border: 1px solid #e9edf3;
+  border-radius: 16px;
+  background: white;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  font-size: 14px;
+  transition: .18s;
+}
+
+.call-friend-item:hover {
+  border-color: #b9d2fb;
+  background: #f8fbff;
+}
+
+.call-friend-item:active {
+  transform: scale(.985);
+}
+
+.call-friend-avatar {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #eaf2ff;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+}
+
+.call-friend-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-friend-icon {
+  margin-left: auto;
   color: #2878f0;
-  font-size: 21px;
+  font-size: 20px;
 }
 
 @media (max-width: 600px) {
@@ -908,5 +1039,27 @@ button:focus-visible, input:focus-visible {
 
   .call-card h2 {
     font-size: 30px;
+  }
+
+  .call-picker-card {
+    min-height: 100%;
+    max-height: 100%;
+    justify-content: center;
+    padding: 65px 22px 30px;
+    gap: 18px;
+  }
+
+  .call-picker-card h2 {
+    font-size: 25px;
+  }
+
+  .call-friend-list {
+    width: 100%;
+    max-height: 55dvh;
+  }
+
+  .call-picker-close {
+    top: 20px;
+    right: 20px;
   }
 }
