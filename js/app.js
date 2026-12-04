@@ -9,6 +9,17 @@ import {
 } from "./auth/auth.js";
 
 import {
+  ensurePublicProfile,
+  searchUsers,
+  sendFriendRequest,
+  acceptFriendRequest,
+  rejectFriendRequest,
+  removeFriend,
+  listenFriends,
+  listenFriendRequests
+} from "./database/friends.js";
+
+import {
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
@@ -25,25 +36,20 @@ import {
 
 const screen = document.getElementById("screen");
 
-let stopMessages = null;
 let currentUser = null;
-let latestMessage = "아직 메시지가 없습니다.";
-let emojiOpen = false;
+let currentPage = "chat";
+let friends = [];
+let friendRequests = [];
+let stopFriendsListener = null;
+let stopRequestsListener = null;
+let stopMessagesListener = null;
 
-const emojis = [
-  "😀","😃","😄","😁","😆","😅","😂",
-  "🤣","🥹","😊","😎","😍","🥰","😘",
-  "😋","😜","🤔","🤗","😭","😡","🥳",
-  "😴","🤯","😇","🙄","😏","👍","👎",
-  "👏","🙌","🙏","💪","❤️","💙","💜",
-  "💛","💚","🧡","💖","💕","💯","🔥",
-  "✨","⭐","🎉","🎂","🎁","🌈","☀️",
-  "🌙","☕","🍕","🍔","🍟","🍗","🍰",
-  "⚾","🎮","🎧","🚀","🐶","🐱","🐻"
-];
+// -------------------------------------
+// 공통 함수
+// -------------------------------------
 
-function escapeHTML(value) {
-  return String(value ?? "").replace(/[&<>"']/g, char => ({
+function escapeHTML(value = "") {
+  return String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
@@ -52,472 +58,738 @@ function escapeHTML(value) {
   })[char]);
 }
 
-function errorText(error) {
-  const messages = {
-    "auth/email-already-in-use": "이미 가입된 이메일입니다.",
-    "auth/invalid-email": "이메일 주소를 확인해 주세요.",
-    "auth/weak-password": "비밀번호가 너무 짧습니다.",
-    "auth/invalid-credential": "이메일 또는 비밀번호가 올바르지 않습니다.",
-    "auth/unauthorized-domain": "Firebase 승인 도메인을 확인해 주세요.",
-    "auth/popup-closed-by-user": "Google 로그인 창이 닫혔습니다."
-  };
-
-  return messages[error.code] || error.message || "오류가 발생했습니다.";
+function showError(message) {
+  alert(message);
 }
 
-// 로그인 / 회원가입
-function showLogin() {
+function stopListeners() {
+  if (stopFriendsListener) stopFriendsListener();
+  if (stopRequestsListener) stopRequestsListener();
+  if (stopMessagesListener) stopMessagesListener();
+
+  stopFriendsListener = null;
+  stopRequestsListener = null;
+  stopMessagesListener = null;
+}
+
+function getMyName() {
+  return currentUser?.displayName ||
+    currentUser?.email?.split("@")[0] ||
+    "사용자";
+}
+
+// -------------------------------------
+// 로그인 / 회원가입 화면
+// -------------------------------------
+
+function showAuthPage(mode = "login") {
+  const isSignup = mode === "signup";
+
   screen.innerHTML = `
-    <div class="auth-page">
+    <div class="auth-container">
       <div class="auth-card">
-        <div class="auth-logo">잼톡!</div>
-        <div class="auth-subtitle">
-          친구들과 이어지는 즐거운 대화,<br>
-          지금 잼톡에서 시작해 보세요.
-        </div>
+        <div class="auth-logo">💬</div>
 
-        <div class="auth-title" id="formTitle">로그인</div>
+        <h1>잼톡!</h1>
+        <p class="auth-subtitle">
+          ${isSignup ? "잼톡의 새 계정을 만들어보세요." : "친구들과 편하게 대화하세요."}
+        </p>
 
-        <div id="nameArea" hidden>
-          <input id="username" class="auth-input"
-            placeholder="닉네임" maxlength="30">
-        </div>
+        <form id="authForm">
 
-        <input id="email" class="auth-input"
-          type="email" placeholder="이메일">
+          ${
+            isSignup
+              ? `
+                <input
+                  id="username"
+                  type="text"
+                  placeholder="사용할 닉네임"
+                  maxlength="20"
+                  required
+                >
+              `
+              : ""
+          }
 
-        <input id="password" class="auth-input"
-          type="password" placeholder="비밀번호">
+          <input
+            id="email"
+            type="email"
+            placeholder="이메일"
+            required
+          >
 
-        <button id="submitButton" class="primary-button">
-          로그인
-        </button>
+          <input
+            id="password"
+            type="password"
+            placeholder="비밀번호"
+            required
+          >
+
+          <p id="authError" class="error-message"></p>
+
+          <button type="submit" class="primary-button">
+            ${isSignup ? "회원가입" : "로그인"}
+          </button>
+        </form>
 
         <button id="googleButton" class="google-button">
-          G　Google로 계속하기
+          Google로 계속하기
         </button>
 
-        <div id="switchButton" class="auth-switch">
-          계정이 없으신가요? 회원가입
-        </div>
-
-        <div id="error" class="auth-error"></div>
+        <button id="switchButton" class="text-button">
+          ${isSignup ? "이미 계정이 있나요? 로그인" : "계정이 없나요? 회원가입"}
+        </button>
       </div>
     </div>
   `;
 
-  let isSignup = false;
-
-  const title = document.getElementById("formTitle");
-  const nameArea = document.getElementById("nameArea");
-  const submit = document.getElementById("submitButton");
-  const switchButton = document.getElementById("switchButton");
-  const error = document.getElementById("error");
-
-  switchButton.onclick = () => {
-    isSignup = !isSignup;
-    title.textContent = isSignup ? "회원가입" : "로그인";
-    nameArea.hidden = !isSignup;
-    submit.textContent = isSignup ? "계정 만들기" : "로그인";
-    switchButton.textContent = isSignup
-      ? "이미 계정이 있으신가요? 로그인"
-      : "계정이 없으신가요? 회원가입";
-    error.textContent = "";
+  document.getElementById("switchButton").onclick = () => {
+    showAuthPage(isSignup ? "login" : "signup");
   };
 
-  submit.onclick = async () => {
+  document.getElementById("googleButton").onclick = async () => {
+    try {
+      await googleLogin();
+    } catch (error) {
+      document.getElementById("authError").textContent =
+        error.message;
+    }
+  };
+
+  document.getElementById("authForm").onsubmit = async event => {
+    event.preventDefault();
+
     const email = document.getElementById("email").value.trim();
     const password = document.getElementById("password").value;
-    const username = document.getElementById("username").value.trim();
-
-    error.textContent = "";
+    const errorBox = document.getElementById("authError");
 
     try {
-      submit.disabled = true;
-
       if (isSignup) {
-        if (!username) throw new Error("닉네임을 입력해 주세요.");
+        const username =
+          document.getElementById("username").value.trim();
+
+        if (!username) {
+          throw new Error("닉네임을 입력해주세요.");
+        }
+
         await signup(username, email, password);
       } else {
         await login(email, password);
       }
-    } catch (err) {
-      error.textContent = errorText(err);
-    } finally {
-      submit.disabled = false;
-    }
-  };
-
-  document.getElementById("googleButton").onclick = async () => {
-    error.textContent = "";
-
-    try {
-      await googleLogin();
-    } catch (err) {
-      error.textContent = errorText(err);
+    } catch (error) {
+      errorBox.textContent = error.message;
     }
   };
 }
 
+// -------------------------------------
 // 메신저 기본 화면
-function showMessenger(user) {
-  if (stopMessages) {
-    stopMessages();
-    stopMessages = null;
-  }
+// -------------------------------------
 
-  latestMessage = "아직 메시지가 없습니다.";
+function showMessenger() {
+  currentPage = "chat";
 
   screen.innerHTML = `
-    <div class="messenger" id="messenger">
+    <div class="messenger">
 
       <aside class="rail">
-        <div class="rail-logo">잼</div>
+        <div class="rail-logo">J</div>
 
-        <button class="rail-button active" data-tab="chats"
-          title="채팅">💬</button>
+        <button class="rail-button active" id="chatTab" title="채팅">
+          💬
+        </button>
 
-        <button class="rail-button" data-tab="friends"
-          title="친구">👥</button>
+        <button class="rail-button" id="friendsTab" title="친구">
+          👥
+        </button>
+
+        <button class="rail-button" id="settingsTab" title="설정">
+          ⚙️
+        </button>
 
         <div class="rail-bottom">
-          <button class="rail-button" data-tab="settings"
-            title="설정">⚙️</button>
+          <button class="rail-button" id="logoutButton" title="로그아웃">
+            ↪
+          </button>
         </div>
       </aside>
 
       <aside class="chat-sidebar">
-        <div class="sidebar-top">
-          <div class="sidebar-heading">
-            <h1 id="sidebarTitle">채팅</h1>
-            <button class="sidebar-add" id="addButton">＋</button>
-          </div>
-
-          <div class="search-box">
-            🔎
-            <input id="searchInput" placeholder="채팅 검색">
-          </div>
+        <div class="sidebar-header">
+          <h2 id="sidebarTitle">채팅</h2>
+          <button id="addButton" class="icon-button">＋</button>
         </div>
 
-        <div class="sidebar-section">채팅</div>
+        <div class="sidebar-search">
+          <input
+            id="searchInput"
+            placeholder="검색"
+          >
+        </div>
 
-        <div class="chat-list" id="chatList">
-          <div class="chat-list-item active" id="globalRoom">
+        <div id="chatList" class="chat-list">
+          <button class="chat-list-item active" id="globalRoom">
             <div class="avatar">🌐</div>
-            <div class="chat-preview">
-              <div class="chat-preview-top">
-                <div class="chat-preview-name">전체 채팅방</div>
-                <div class="chat-preview-time">실시간</div>
-              </div>
-              <div class="chat-preview-message" id="lastPreview">
-                아직 메시지가 없습니다.
-              </div>
+            <div class="chat-list-info">
+              <strong>전체 채팅</strong>
+              <span id="lastPreview">모두와 대화하기</span>
             </div>
-          </div>
+          </button>
         </div>
       </aside>
 
       <main class="chat-main">
+
         <header class="chat-header">
-          <div class="chat-header-person">
-            <div class="avatar">🌐</div>
-            <div>
-              <div class="chat-header-name" id="roomTitle">
-                전체 채팅방
-              </div>
-              <div class="chat-header-status">
-                잼톡 공용 대화 공간
-              </div>
-            </div>
+          <div>
+            <h2 id="roomTitle">전체 채팅</h2>
+            <span>잼톡 공개 채팅방</span>
           </div>
 
-          <div class="chat-header-actions">
-            <button class="header-action" title="검색"
-              id="headerSearch">🔎</button>
-            <button class="header-action" title="정보"
-              id="infoButton">ⓘ</button>
+          <div class="header-actions">
+            <button id="headerSearch" class="icon-button">⌕</button>
+            <button id="infoButton" class="icon-button">ⓘ</button>
           </div>
         </header>
 
-        <section class="messages-area" id="messages">
-          <div class="empty-state">
-            <div class="empty-icon">💬</div>
-            대화를 불러오는 중입니다.
-          </div>
-        </section>
-
-        <div class="composer-wrap">
-          <form class="composer" id="sendForm">
-            <button type="button" class="composer-button"
-              id="emojiButton" title="이모티콘">😊</button>
-
-            <input id="messageInput"
-              placeholder="메시지를 입력하세요..."
-              maxlength="500" autocomplete="off">
-
-            <button type="submit" class="send-button"
-              title="전송">➤</button>
-          </form>
+        <div id="pageContent" class="messages-area">
+          <div id="messages"></div>
         </div>
 
-        <div class="emoji-panel" id="emojiPanel" hidden>
-          <div class="emoji-title">이모티콘</div>
-          <div class="emoji-grid" id="emojiGrid"></div>
+        <form id="sendForm" class="composer">
+          <button type="button" id="emojiButton">😊</button>
+
+          <input
+            id="messageInput"
+            placeholder="메시지를 입력하세요..."
+            maxlength="500"
+            autocomplete="off"
+          >
+
+          <button type="submit" class="send-button">
+            전송
+          </button>
+        </form>
+
+        <div id="emojiPanel" class="emoji-panel" hidden>
+          <div id="emojiGrid"></div>
         </div>
+
       </main>
+    </div>
+  `;
+
+  document.getElementById("chatTab").onclick = showMessenger;
+  document.getElementById("friendsTab").onclick = showFriendsPage;
+  document.getElementById("settingsTab").onclick = showSettings;
+  document.getElementById("logoutButton").onclick = handleLogout;
+
+  document.getElementById("globalRoom").onclick = () => {
+    showMessenger();
+  };
+
+  document.getElementById("addButton").onclick = showFriendSearch;
+
+  setupGlobalChat();
+  setupEmojiPicker();
+  setupFriendListeners();
+}
+
+// -------------------------------------
+// 친구 데이터 실시간 감시
+// -------------------------------------
+
+function setupFriendListeners() {
+  if (!currentUser) return;
+
+  if (stopFriendsListener) stopFriendsListener();
+  if (stopRequestsListener) stopRequestsListener();
+
+  stopFriendsListener = listenFriends(
+    currentUser.uid,
+    data => {
+      friends = data;
+
+      if (currentPage === "friends") {
+        renderFriendsPage();
+      }
+    }
+  );
+
+  stopRequestsListener = listenFriendRequests(
+    currentUser.uid,
+    data => {
+      friendRequests = data;
+
+      if (currentPage === "friends") {
+        renderFriendsPage();
+      }
+    }
+  );
+}
+
+// -------------------------------------
+// 친구 페이지
+// -------------------------------------
+
+function showFriendsPage() {
+  currentPage = "friends";
+
+  document.getElementById("chatTab")?.classList.remove("active");
+  document.getElementById("friendsTab")?.classList.add("active");
+
+  document.getElementById("sidebarTitle").textContent = "친구";
+  document.getElementById("roomTitle").textContent = "친구";
+
+  document.getElementById("sendForm").style.display = "none";
+  document.getElementById("emojiPanel").hidden = true;
+
+  document.getElementById("pageContent").innerHTML = `
+    <div class="friends-page">
+
+      <div class="friends-heading">
+        <h2>내 친구</h2>
+        <button id="searchFriendsButton" class="primary-button">
+          + 친구 추가
+        </button>
+      </div>
+
+      <section class="friend-section">
+        <h3>받은 친구 요청
+          <span id="requestCount">0</span>
+        </h3>
+        <div id="requestList"></div>
+      </section>
+
+      <section class="friend-section">
+        <h3>친구 목록
+          <span id="friendCount">0</span>
+        </h3>
+        <div id="friendList"></div>
+      </section>
 
     </div>
   `;
 
-  setupMessenger(user);
+  document.getElementById("searchFriendsButton").onclick =
+    showFriendSearch;
+
+  renderFriendsPage();
 }
 
-// 메신저 이벤트
-function setupMessenger(user) {
-  const messenger = document.getElementById("messenger");
-  const messages = document.getElementById("messages");
-  const input = document.getElementById("messageInput");
-  const emojiPanel = document.getElementById("emojiPanel");
-  const emojiGrid = document.getElementById("emojiGrid");
+function renderFriendsPage() {
+  if (currentPage !== "friends") return;
 
-  // 이모티콘 버튼
-  emojiGrid.innerHTML = emojis.map((emoji, index) =>
-    `<button class="emoji-item" type="button"
-      data-emoji-index="${index}">${emoji}</button>`
-  ).join("");
+  const requestList = document.getElementById("requestList");
+  const friendList = document.getElementById("friendList");
 
-  emojiGrid.onclick = event => {
-    const button = event.target.closest("[data-emoji-index]");
-    if (!button) return;
+  if (!requestList || !friendList) return;
 
-    input.value += emojis[Number(button.dataset.emojiIndex)];
-    input.focus();
-  };
+  document.getElementById("requestCount").textContent =
+    friendRequests.length;
 
-  document.getElementById("emojiButton").onclick = () => {
-    emojiOpen = !emojiOpen;
-    emojiPanel.hidden = !emojiOpen;
-  };
+  document.getElementById("friendCount").textContent =
+    friends.length;
 
-  // 모바일에서 채팅 목록 열기
-  document.getElementById("globalRoom").onclick = () => {
-    messenger.classList.add("mobile-chat-open");
-  };
+  if (friendRequests.length === 0) {
+    requestList.innerHTML = `
+      <p class="empty-message">새로운 친구 요청이 없습니다.</p>
+    `;
+  } else {
+    requestList.innerHTML = friendRequests.map(friend => `
+      <div class="friend-card">
+        <div class="avatar">👤</div>
 
-  // 메뉴
-  document.querySelectorAll(".rail-button").forEach(button => {
-    button.onclick = () => {
-      document.querySelectorAll(".rail-button")
-        .forEach(item => item.classList.remove("active"));
+        <div class="friend-info">
+          <strong>${escapeHTML(friend.username)}</strong>
+          <span>친구 요청</span>
+        </div>
 
-      button.classList.add("active");
+        <button
+          class="accept-friend"
+          data-uid="${escapeHTML(friend.uid)}"
+        >
+          수락
+        </button>
 
-      const tab = button.dataset.tab;
+        <button
+          class="reject-friend"
+          data-uid="${escapeHTML(friend.uid)}"
+        >
+          거절
+        </button>
+      </div>
+    `).join("");
+  }
 
-      if (tab === "settings") {
-        showSettings(user);
-      } else if (tab === "friends") {
-        showNotice("친구 기능은 다음 업데이트에서 추가할 예정입니다.");
-      } else {
-        showMessenger(user);
+  if (friends.length === 0) {
+    friendList.innerHTML = `
+      <p class="empty-message">아직 친구가 없습니다.</p>
+    `;
+  } else {
+    friendList.innerHTML = friends.map(friend => `
+      <div class="friend-card">
+        <div class="avatar">👤</div>
+
+        <div class="friend-info">
+          <strong>${escapeHTML(friend.username)}</strong>
+          <span>잼톡 친구</span>
+        </div>
+
+        <button
+          class="remove-friend"
+          data-uid="${escapeHTML(friend.uid)}"
+        >
+          삭제
+        </button>
+      </div>
+    `).join("");
+  }
+
+  document.querySelectorAll(".accept-friend").forEach(button => {
+    button.onclick = async () => {
+      const sender = friendRequests.find(
+        item => item.uid === button.dataset.uid
+      );
+
+      if (!sender) return;
+
+      try {
+        await acceptFriendRequest(
+          currentUser.uid,
+          getMyName(),
+          sender
+        );
+      } catch (error) {
+        showError(error.message);
       }
     };
   });
 
-  // 검색
-  document.getElementById("searchInput").oninput = event => {
-    const value = event.target.value.toLowerCase();
+  document.querySelectorAll(".reject-friend").forEach(button => {
+    button.onclick = async () => {
+      try {
+        await rejectFriendRequest(
+          currentUser.uid,
+          button.dataset.uid
+        );
+      } catch (error) {
+        showError(error.message);
+      }
+    };
+  });
 
-    document.getElementById("globalRoom").style.display =
-      "전체 채팅방".toLowerCase().includes(value) ? "flex" : "none";
-  };
+  document.querySelectorAll(".remove-friend").forEach(button => {
+    button.onclick = async () => {
+      const confirmed = confirm("이 친구를 삭제할까요?");
+      if (!confirmed) return;
 
-  document.getElementById("headerSearch").onclick = () => {
-    document.getElementById("searchInput").focus();
-  };
+      try {
+        await removeFriend(
+          currentUser.uid,
+          button.dataset.uid
+        );
+      } catch (error) {
+        showError(error.message);
+      }
+    };
+  });
+}
 
-  document.getElementById("addButton").onclick = () => {
-    showNotice("새 채팅 기능은 친구 기능과 함께 추가할 예정입니다.");
-  };
+// -------------------------------------
+// 친구 검색
+// -------------------------------------
 
-  document.getElementById("infoButton").onclick = () => {
-    showNotice("현재 잼톡 전체 사용자들이 이용하는 공용 채팅방입니다.");
-  };
+function showFriendSearch() {
+  currentPage = "friend-search";
 
-  // 메시지 수신
+  document.getElementById("roomTitle").textContent = "친구 추가";
+  document.getElementById("sendForm").style.display = "none";
+
+  document.getElementById("pageContent").innerHTML = `
+    <div class="friends-page">
+
+      <button id="backFriendsButton" class="text-button">
+        ← 친구 목록으로
+      </button>
+
+      <h2>친구 찾기</h2>
+      <p>친구의 정확한 닉네임을 입력하세요.</p>
+
+      <form id="friendSearchForm" class="friend-search-form">
+        <input
+          id="friendNameInput"
+          placeholder="닉네임 입력"
+          maxlength="20"
+          required
+        >
+
+        <button type="submit" class="primary-button">
+          검색
+        </button>
+      </form>
+
+      <div id="friendSearchResults"></div>
+
+    </div>
+  `;
+
+  document.getElementById("backFriendsButton").onclick =
+    showFriendsPage;
+
+  document.getElementById("friendSearchForm").onsubmit =
+    async event => {
+      event.preventDefault();
+
+      const username =
+        document.getElementById("friendNameInput").value.trim();
+
+      const resultBox =
+        document.getElementById("friendSearchResults");
+
+      resultBox.innerHTML = "<p>검색 중...</p>";
+
+      try {
+        const results = await searchUsers(
+          username,
+          currentUser.uid
+        );
+
+        if (results.length === 0) {
+          resultBox.innerHTML = `
+            <p class="empty-message">
+              검색 결과가 없습니다.
+            </p>
+          `;
+          return;
+        }
+
+        resultBox.innerHTML = results.map(user => `
+          <div class="friend-card">
+            <div class="avatar">👤</div>
+
+            <div class="friend-info">
+              <strong>${escapeHTML(user.username)}</strong>
+              <span>잼톡 사용자</span>
+            </div>
+
+            <button
+              class="add-friend"
+              data-uid="${escapeHTML(user.uid)}"
+              data-name="${escapeHTML(user.username)}"
+            >
+              친구 요청
+            </button>
+          </div>
+        `).join("");
+
+        document.querySelectorAll(".add-friend").forEach(button => {
+          button.onclick = async () => {
+            try {
+              await sendFriendRequest(
+                currentUser.uid,
+                getMyName(),
+                button.dataset.uid
+              );
+
+              button.textContent = "요청 완료";
+              button.disabled = true;
+            } catch (error) {
+              showError(error.message);
+            }
+          };
+        });
+
+      } catch (error) {
+        resultBox.innerHTML = `
+          <p class="error-message">
+            ${escapeHTML(error.message)}
+          </p>
+        `;
+      }
+    };
+}
+
+// -------------------------------------
+// 전체 공용 채팅
+// -------------------------------------
+
+function setupGlobalChat() {
+  const messagesBox = document.getElementById("messages");
+
+  if (!messagesBox) return;
+
+  if (stopMessagesListener) stopMessagesListener();
+
   const messagesQuery = query(
     ref(db, "messages"),
     orderByChild("createdAt"),
     limitToLast(100)
   );
 
-  stopMessages = onChildAdded(messagesQuery, snapshot => {
-    const message = snapshot.val();
-    if (!message) return;
+  stopMessagesListener = onChildAdded(
+    messagesQuery,
+    snapshot => {
+      const message = snapshot.val();
 
-    const empty = messages.querySelector(".empty-state");
-    if (empty) empty.remove();
+      const row = document.createElement("div");
+      row.className = "message-row";
 
-    latestMessage = message.text || "";
-    document.getElementById("lastPreview").textContent = latestMessage;
+      const isMine = message.uid === currentUser.uid;
 
-    const isMine = message.uid === user.uid;
-    const date = message.createdAt
-      ? new Date(message.createdAt)
-      : new Date();
+      row.innerHTML = `
+        <div class="message-bubble ${isMine ? "mine" : ""}">
+          ${
+            isMine
+              ? ""
+              : `<strong>${escapeHTML(message.name)}</strong>`
+          }
+          <p>${escapeHTML(message.text)}</p>
+        </div>
+      `;
 
-    const time = date.toLocaleTimeString("ko-KR", {
-      hour: "2-digit",
-      minute: "2-digit"
-    });
+      messagesBox.appendChild(row);
+      messagesBox.scrollTop = messagesBox.scrollHeight;
+    }
+  );
 
-    const row = document.createElement("div");
-    row.className = "message-row" + (isMine ? " mine" : "");
+  document.getElementById("sendForm").onsubmit =
+    async event => {
+      event.preventDefault();
 
-    const avatar = document.createElement("div");
-    avatar.className = "message-avatar";
-    avatar.textContent = "🙂";
+      const input = document.getElementById("messageInput");
+      const text = input.value.trim();
 
-    const content = document.createElement("div");
-    content.className = "message-content";
-
-    const name = document.createElement("div");
-    name.className = "message-name";
-    name.textContent = message.name || "사용자";
-
-    const bubble = document.createElement("div");
-    bubble.className = "message-bubble";
-    bubble.textContent = message.text || "";
-
-    const meta = document.createElement("div");
-    meta.className = "message-meta";
-    meta.textContent = time;
-
-    content.append(name, bubble, meta);
-    row.append(avatar, content);
-    messages.appendChild(row);
-
-    messages.scrollTop = messages.scrollHeight;
-  });
-
-  // 메시지 전송
-  document.getElementById("sendForm").onsubmit = async event => {
-    event.preventDefault();
-
-    const text = input.value.trim();
-    if (!text) return;
-
-    const sendButton = event.submitter;
-    sendButton.disabled = true;
-
-    try {
-      const messageRef = push(ref(db, "messages"));
-
-      await set(messageRef, {
-        uid: user.uid,
-        name: user.displayName || "사용자",
-        text,
-        createdAt: serverTimestamp()
-      });
+      if (!text) return;
 
       input.value = "";
-      emojiPanel.hidden = true;
-      emojiOpen = false;
-      input.focus();
 
-    } catch (error) {
-      alert("메시지 전송 실패: " + errorText(error));
-    } finally {
-      sendButton.disabled = false;
-    }
-  };
+      try {
+        const messageRef = push(ref(db, "messages"));
+
+        await set(messageRef, {
+          uid: currentUser.uid,
+          name: getMyName(),
+          text,
+          createdAt: serverTimestamp()
+        });
+      } catch (error) {
+        showError("메시지를 보내지 못했습니다: " + error.message);
+        input.value = text;
+      }
+    };
 }
 
-// 설정 화면
-function showSettings(user) {
-  const messenger = document.getElementById("messenger");
-  const main = messenger.querySelector(".chat-main");
+// -------------------------------------
+// 이모지 선택
+// -------------------------------------
 
-  main.innerHTML = `
-    <header class="chat-header">
-      <div class="chat-header-name">설정</div>
-    </header>
+function setupEmojiPicker() {
+  const emojiButton = document.getElementById("emojiButton");
+  const emojiPanel = document.getElementById("emojiPanel");
+  const emojiGrid = document.getElementById("emojiGrid");
 
-    <div class="settings-panel">
-      <div class="avatar large">🙂</div>
-      <h2>${escapeHTML(user.displayName || "잼톡 사용자")}</h2>
-      <div style="color:#929daf;font-size:13px">
-        ${escapeHTML(user.email || "")}
+  if (!emojiButton || !emojiPanel || !emojiGrid) return;
+
+  const emojis = [
+    "😀", "😃", "😄", "😁", "😆", "😂",
+    "🤣", "😊", "😍", "🥰", "😎", "🤔",
+    "😭", "😡", "👍", "👎", "❤️", "🔥",
+    "🎉", "👏", "🙏", "💯", "⚡", "✨"
+  ];
+
+  emojiGrid.innerHTML = emojis.map(emoji => `
+    <button type="button" class="emoji-item">${emoji}</button>
+  `).join("");
+
+  emojiButton.onclick = () => {
+    emojiPanel.hidden = !emojiPanel.hidden;
+  };
+
+  emojiGrid.querySelectorAll(".emoji-item").forEach(button => {
+    button.onclick = () => {
+      const input = document.getElementById("messageInput");
+      input.value += button.textContent;
+      input.focus();
+    };
+  });
+}
+
+// -------------------------------------
+// 설정
+// -------------------------------------
+
+function showSettings() {
+  currentPage = "settings";
+
+  document.getElementById("chatTab")?.classList.remove("active");
+  document.getElementById("friendsTab")?.classList.remove("active");
+  document.getElementById("settingsTab")?.classList.add("active");
+
+  document.getElementById("sidebarTitle").textContent = "설정";
+  document.getElementById("roomTitle").textContent = "설정";
+  document.getElementById("sendForm").style.display = "none";
+
+  document.getElementById("pageContent").innerHTML = `
+    <div class="friends-page">
+      <h2>설정</h2>
+
+      <div class="friend-card">
+        <div class="avatar">👤</div>
+        <div class="friend-info">
+          <strong>${escapeHTML(getMyName())}</strong>
+          <span>${escapeHTML(currentUser.email || "")}</span>
+        </div>
       </div>
 
-      <div class="settings-card">
-        <strong>계정</strong>
-        <p style="color:#929daf;font-size:13px">
-          잼톡 계정으로 로그인되어 있습니다.
-        </p>
-        <button class="primary-button" id="settingsLogout">
-          로그아웃
-        </button>
-      </div>
+      <button id="settingsLogout" class="primary-button">
+        로그아웃
+      </button>
 
-      <div class="settings-card">
-        <strong>JamTalk</strong>
-        <p style="color:#929daf;font-size:13px">
-          잼톡 v0.4 · 실시간 채팅
-        </p>
-      </div>
+      <p>잼톡! JamTalk</p>
+      <p>버전 0.5</p>
     </div>
   `;
 
-  document.getElementById("settingsLogout").onclick = async () => {
-    try {
-      await logout();
-    } catch (error) {
-      alert(errorText(error));
-    }
-  };
+  document.getElementById("settingsLogout").onclick = handleLogout;
 }
 
-function showNotice(message) {
-  const existing = document.getElementById("jamNotice");
-  if (existing) existing.remove();
+// -------------------------------------
+// 로그아웃
+// -------------------------------------
 
-  const notice = document.createElement("div");
-  notice.id = "jamNotice";
-  notice.textContent = message;
-
-  Object.assign(notice.style, {
-    position: "fixed",
-    left: "50%",
-    bottom: "28px",
-    transform: "translateX(-50%)",
-    padding: "14px 20px",
-    borderRadius: "14px",
-    color: "white",
-    background: "#26364c",
-    boxShadow: "0 8px 30px #0002",
-    zIndex: "1000",
-    fontSize: "13px",
-    animation: "rise .25s ease"
-  });
-
-  document.body.appendChild(notice);
-  setTimeout(() => notice.remove(), 2600);
-}
-
-// 로그인 상태 감지
-onAuthStateChanged(auth, user => {
-  if (stopMessages) {
-    stopMessages();
-    stopMessages = null;
+async function handleLogout() {
+  try {
+    stopListeners();
+    await logout();
+  } catch (error) {
+    showError(error.message);
   }
+}
 
-  currentUser = user;
-  emojiOpen = false;
+// -------------------------------------
+// 로그인 상태 감시
+// -------------------------------------
+
+onAuthStateChanged(auth, async user => {
+  stopListeners();
 
   if (user) {
-    showMessenger(user);
+    currentUser = user;
+
+    try {
+      await ensurePublicProfile(user);
+    } catch (error) {
+      console.error("공개 프로필 생성 오류:", error);
+    }
+
+    showMessenger();
+    setupFriendListeners();
   } else {
-    showLogin();
+    currentUser = null;
+    friends = [];
+    friendRequests = [];
+
+    showAuthPage("login");
   }
 });
