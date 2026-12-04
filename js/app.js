@@ -1632,3 +1632,34 @@ onAuthStateChanged(auth, async user => {
     showAuthPage("login");
   }
 });
+
+/* 채팅 입력창 전화 버튼 */
+#openCallPicker.call-picker-button {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+
+  border: none;
+  border-radius: 14px;
+
+  background: #eaf2ff;
+  color: #2878f0;
+
+  font-size: 23px;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.2s;
+}
+
+#openCallPicker.call-picker-button:hover {
+  background: #d8e8ff;
+  transform: scale(1.05);
+}
+
+#openCallPicker.call-picker-button:active {
+  transform: scale(0.95);
+}
