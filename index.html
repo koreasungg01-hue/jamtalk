@@ -5,18 +5,53 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#2878f0">
-
   <title>잼톡! - JamTalk</title>
-
-  <link rel="stylesheet" href="./css/style.css?v=5">
+  <link rel="stylesheet" href="./css/style.css?v=6">
 </head>
 <body>
   <div id="screen">
     <div style="padding:40px;text-align:center">
-      잼톡을 불러오는 중...
+      잼톡 진단 시작 중...
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=5"></script>
+  <script>
+    function showDiagnosticError(title, message) {
+      document.getElementById("screen").innerHTML =
+        '<div style="padding:24px;font-family:sans-serif;color:#c62828">' +
+        '<h2>' + title + '</h2>' +
+        '<p style="word-break:break-word">' + message + '</p>' +
+        '<p>이 화면을 캡처해서 보내주세요.</p></div>';
+    }
+
+    window.addEventListener("error", function(e) {
+      showDiagnosticError(
+        "잼톡 실행 오류",
+        e.message || "파일을 불러오지 못했습니다."
+      );
+    }, true);
+
+    window.addEventListener("unhandledrejection", function(e) {
+      showDiagnosticError(
+        "Firebase 또는 JavaScript 오류",
+        e.reason?.message || String(e.reason)
+      );
+    });
+
+    setTimeout(function() {
+      if (document.getElementById("screen").textContent.includes("진단 시작 중")) {
+        showDiagnosticError(
+          "앱 시작 실패",
+          "app.js 또는 연결된 모듈이 실행되지 않았습니다."
+        );
+      }
+    }, 10000);
+  </script>
+
+  <script
+    type="module"
+    src="./js/app.js?v=6"
+    onerror="showDiagnosticError('모듈 불러오기 실패','app.js 또는 연결된 파일을 찾을 수 없습니다.')">
+  </script>
 </body>
 </html>
