@@ -27,6 +27,15 @@ import {
 } from "./database/chats.js";
 
 import {
+  startCall,
+  listenIncomingCalls,
+  acceptCall,
+  rejectCall,
+  endCall,
+  setCallMuted
+} from "./call/call.js";
+
+import {
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
@@ -55,6 +64,15 @@ let stopFriendsListener = null;
 let stopRequestsListener = null;
 let stopMessagesListener = null;
 let stopRoomListListener = null;
+let stopIncomingCallsListener = null;
+
+let currentCallSession = null;
+let currentCallId = null;
+let currentCallType = null;
+let currentCallMuted = false;
+let currentRemoteStream = null;
+let incomingCallQueue = [];
+let activeIncomingCall = null;
 
 function escapeHTML(value = "") {
   return String(value).replace(/[&<>"']/g, char => ({
@@ -95,7 +113,8 @@ function stopListeners() {
     stopFriendsListener,
     stopRequestsListener,
     stopMessagesListener,
-    stopRoomListListener
+    stopRoomListListener,
+    stopIncomingCallsListener
   ].forEach(stop => {
     if (stop) stop();
   });
@@ -104,6 +123,7 @@ function stopListeners() {
   stopRequestsListener = null;
   stopMessagesListener = null;
   stopRoomListListener = null;
+  stopIncomingCallsListener = null;
 }
 
 // -------------------------------------
@@ -246,6 +266,11 @@ function showMessenger() {
           </div>
 
           <div class="header-actions">
+            <button id="callButton"
+              class="icon-button call-header-button"
+              title="음성 통화"
+              style="display:none">☎</button>
+
             <button id="infoButton" class="icon-button">ⓘ</button>
           </div>
         </header>
@@ -267,6 +292,9 @@ function showMessenger() {
         </div>
       </main>
     </div>
+
+    <div id="callOverlay" class="call-overlay" hidden></div>
+    <audio id="remoteAudio" autoplay playsinline></audio>
   `;
 
   document.getElementById("chatTab").onclick = showMessenger;
@@ -275,8 +303,9 @@ function showMessenger() {
   document.getElementById("logoutButton").onclick = handleLogout;
 
   document.getElementById("addButton").onclick = showCreateChatPage;
-
   document.getElementById("mobileBackButton").onclick = closeMobileChat;
+
+  document.getElementById("callButton").onclick = handleStartCall;
 
   document.getElementById("infoButton").onclick = () => {
     if (currentRoomType === "global") {
@@ -295,7 +324,385 @@ function showMessenger() {
   setupEmojiPicker();
   setupFriendListeners();
   setupChatRoomListener();
+  setupIncomingCallListener();
+  updateCallButton();
 }
+
+// -------------------------------------
+// 통화 버튼
+// -------------------------------------
+
+function updateCallButton() {
+  const button = document.getElementById("callButton");
+  if (!button) return;
+
+  button.style.display =
+    currentRoomType === "direct" ? "inline-flex" : "none";
+}
+
+function getDirectFriend(roomId) {
+  const room = chatRooms.find(item => item.id === roomId);
+
+  if (!room || room.type !== "direct") return null;
+
+  const friendUid = Object.keys(room.members || {})
+    .find(uid => uid !== currentUser.uid);
+
+  if (!friendUid) return null;
+
+  const friend = friends.find(item => item.uid === friendUid);
+
+  return {
+    uid: friendUid,
+    username: friend?.username || room.name || "친구"
+  };
+}
+
+// -------------------------------------
+// 전화 걸기
+// -------------------------------------
+
+async function handleStartCall() {
+  if (currentCallSession || currentCallId) {
+    showError("이미 통화 중입니다.");
+    return;
+  }
+
+  const friend = getDirectFriend(currentRoomId);
+
+  if (!friend) {
+    showError("통화할 친구 정보를 찾을 수 없습니다.");
+    return;
+  }
+
+  showCallScreen(friend.username, "전화 거는 중...", "outgoing");
+
+  try {
+    const session = await startCall(
+      currentUser,
+      friend,
+      stream => attachRemoteAudio(stream),
+      status => handleCallStatus(status)
+    );
+
+    currentCallSession = session;
+    currentCallId = session.callId;
+    currentCallType = "outgoing";
+
+    updateCallScreen("전화 연결을 기다리는 중...");
+  } catch (error) {
+    console.error(error);
+    closeCallScreen();
+    showError("전화 연결을 시작하지 못했습니다: " + error.message);
+  }
+}
+
+// -------------------------------------
+// 수신 전화 감시
+// -------------------------------------
+
+function setupIncomingCallListener() {
+  if (stopIncomingCallsListener) {
+    stopIncomingCallsListener();
+  }
+
+  stopIncomingCallsListener = listenIncomingCalls(
+    currentUser.uid,
+    calls => {
+      incomingCallQueue = calls;
+
+      if (currentCallId || activeIncomingCall) return;
+
+      const call = calls[0];
+
+      if (call) {
+        showIncomingCall(call);
+      }
+    }
+  );
+}
+
+function showIncomingCall(call) {
+  if (activeIncomingCall?.callId === call.callId) return;
+
+  activeIncomingCall = call;
+
+  const overlay = document.getElementById("callOverlay");
+  if (!overlay) return;
+
+  overlay.hidden = false;
+  overlay.innerHTML = `
+    <div class="call-card incoming-call-card">
+      <div class="call-small-label">JAMTALK VOICE</div>
+      <div class="call-avatar">👤</div>
+      <h2>${escapeHTML(call.callerName || "사용자")}</h2>
+      <p class="call-status">음성 통화가 걸려왔습니다</p>
+
+      <div class="call-actions">
+        <button class="call-action reject" id="rejectCallButton">
+          <span>✕</span>
+          <small>거절</small>
+        </button>
+
+        <button class="call-action accept" id="acceptCallButton">
+          <span>☎</span>
+          <small>받기</small>
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("rejectCallButton").onclick =
+    handleRejectIncomingCall;
+
+  document.getElementById("acceptCallButton").onclick =
+    handleAcceptIncomingCall;
+}
+
+// -------------------------------------
+// 전화 받기
+// -------------------------------------
+
+async function handleAcceptIncomingCall() {
+  const call = activeIncomingCall;
+  if (!call) return;
+
+  const acceptButton = document.getElementById("acceptCallButton");
+  if (acceptButton) acceptButton.disabled = true;
+
+  showCallScreen(call.callerName, "마이크 연결 중...", "incoming");
+
+  try {
+    const session = await acceptCall(
+      call.callId,
+      stream => attachRemoteAudio(stream),
+      status => handleCallStatus(status)
+    );
+
+    currentCallSession = session;
+    currentCallId = call.callId;
+    currentCallType = "incoming";
+    activeIncomingCall = null;
+
+    updateCallScreen("통화 연결 중...");
+  } catch (error) {
+    console.error(error);
+    closeCallScreen();
+    showError("전화를 받을 수 없습니다: " + error.message);
+    activeIncomingCall = null;
+  }
+}
+
+// -------------------------------------
+// 전화 거절
+// -------------------------------------
+
+async function handleRejectIncomingCall() {
+  const call = activeIncomingCall;
+  if (!call) return;
+
+  try {
+    await rejectCall(call.callId, currentUser.uid);
+  } catch (error) {
+    console.error(error);
+  }
+
+  activeIncomingCall = null;
+  closeCallScreen();
+}
+
+// -------------------------------------
+// 통화 화면
+// -------------------------------------
+
+function showCallScreen(name, status, type) {
+  const overlay = document.getElementById("callOverlay");
+  if (!overlay) return;
+
+  overlay.hidden = false;
+
+  overlay.innerHTML = `
+    <div class="call-card">
+      <div class="call-small-label">JAMTALK VOICE</div>
+
+      <div class="call-avatar">👤</div>
+
+      <h2 id="callName">${escapeHTML(name || "친구")}</h2>
+
+      <p id="callStatus" class="call-status">
+        ${escapeHTML(status)}
+      </p>
+
+      <div class="call-duration" id="callDuration"></div>
+
+      <div class="call-controls">
+        <button class="call-control-button"
+          id="muteCallButton">
+          <span>🎙</span>
+          <small>음소거</small>
+        </button>
+
+        <button class="call-control-button end"
+          id="endCallButton">
+          <span>☎</span>
+          <small>통화 종료</small>
+        </button>
+      </div>
+    </div>
+  `;
+
+  currentCallMuted = false;
+
+  document.getElementById("muteCallButton").onclick =
+    handleMuteCall;
+
+  document.getElementById("endCallButton").onclick =
+    handleEndCall;
+
+  const muteButton = document.getElementById("muteCallButton");
+
+  if (type === "incoming" || type === "outgoing") {
+    muteButton.disabled = true;
+  }
+}
+
+function updateCallScreen(status) {
+  const statusElement = document.getElementById("callStatus");
+
+  if (statusElement) {
+    statusElement.textContent = status;
+  }
+
+  const muteButton = document.getElementById("muteCallButton");
+
+  if (muteButton && currentCallSession) {
+    muteButton.disabled = false;
+  }
+}
+
+// -------------------------------------
+// 상대방 음성 재생
+// -------------------------------------
+
+function attachRemoteAudio(stream) {
+  currentRemoteStream = stream;
+
+  const audio = document.getElementById("remoteAudio");
+
+  if (!audio) return;
+
+  audio.srcObject = stream;
+
+  audio.play().catch(error => {
+    console.warn("오디오 자동 재생이 차단되었습니다.", error);
+  });
+
+  updateCallScreen("통화 연결됨");
+}
+
+// -------------------------------------
+// 통화 상태
+// -------------------------------------
+
+function handleCallStatus(status) {
+  if (status === "connected") {
+    updateCallScreen("통화 연결됨");
+    return;
+  }
+
+  if (status === "connecting") {
+    updateCallScreen("연결 중...");
+    return;
+  }
+
+  if (status === "disconnected") {
+    updateCallScreen("연결이 일시적으로 끊겼습니다.");
+    return;
+  }
+
+  if (status === "failed") {
+    updateCallScreen("연결에 실패했습니다.");
+    return;
+  }
+
+  if (status === "ended" || status === "rejected" ||
+      status === "closed") {
+    closeCallScreen();
+  }
+}
+
+// -------------------------------------
+// 음소거
+// -------------------------------------
+
+function handleMuteCall() {
+  if (!currentCallSession) return;
+
+  currentCallMuted = !currentCallMuted;
+
+  setCallMuted(currentCallSession, currentCallMuted);
+
+  const button = document.getElementById("muteCallButton");
+
+  if (button) {
+    button.classList.toggle("muted", currentCallMuted);
+
+    button.innerHTML = currentCallMuted
+      ? "<span>🔇</span><small>음소거 해제</small>"
+      : "<span>🎙</span><small>음소거</small>";
+  }
+}
+
+// -------------------------------------
+// 통화 종료
+// -------------------------------------
+
+async function handleEndCall() {
+  const callId = currentCallId;
+  const session = currentCallSession;
+
+  currentCallSession = null;
+  currentCallId = null;
+  currentCallType = null;
+  currentRemoteStream = null;
+
+  closeCallScreen();
+
+  if (!callId) return;
+
+  try {
+    await endCall(callId, currentUser.uid, session);
+  } catch (error) {
+    console.error("통화 종료 오류:", error);
+  }
+}
+
+function closeCallScreen() {
+  const overlay = document.getElementById("callOverlay");
+
+  if (overlay) {
+    overlay.hidden = true;
+    overlay.innerHTML = "";
+  }
+
+  const audio = document.getElementById("remoteAudio");
+
+  if (audio) {
+    audio.pause();
+    audio.srcObject = null;
+  }
+
+  currentCallSession = null;
+  currentCallId = null;
+  currentCallType = null;
+  currentCallMuted = false;
+  currentRemoteStream = null;
+  activeIncomingCall = null;
+}
+
+// -------------------------------------
+// 채팅방 이름
+// -------------------------------------
 
 function getCurrentRoomName() {
   if (currentRoomType === "global") return "전체 채팅";
@@ -387,6 +794,7 @@ function openRoom(roomId, type) {
 
   currentRoomId = roomId;
   currentRoomType = type;
+  currentPage = "chat";
 
   openMobileChat();
 
@@ -414,8 +822,13 @@ function openRoom(roomId, type) {
     setupPrivateChat(roomId);
   }
 
+  updateCallButton();
   renderChatList();
 }
+
+// -------------------------------------
+// 메시지 표시
+// -------------------------------------
 
 function addMessageToScreen(message) {
   if (!message) return;
@@ -545,6 +958,7 @@ function showCreateChatPage() {
     "친구를 선택해서 대화를 시작하세요.";
 
   document.getElementById("sendForm").style.display = "none";
+  document.getElementById("callButton").style.display = "none";
   document.getElementById("emojiPanel").hidden = true;
 
   const page = document.getElementById("pageContent");
@@ -666,7 +1080,6 @@ function showCreateChatPage() {
         roomName
       );
 
-      // 채팅방 목록이 갱신될 때까지 잠시 기다린 뒤 화면 전환
       await new Promise(resolve => setTimeout(resolve, 300));
 
       currentPage = "chat";
@@ -727,6 +1140,7 @@ function showFriendsPage() {
   document.getElementById("sidebarTitle").textContent = "친구";
   document.getElementById("roomTitle").textContent = "친구";
   document.getElementById("sendForm").style.display = "none";
+  document.getElementById("callButton").style.display = "none";
 
   document.getElementById("pageContent").innerHTML = `
     <div class="friends-page">
@@ -857,6 +1271,7 @@ function showFriendSearch() {
 
   document.getElementById("roomTitle").textContent = "친구 추가";
   document.getElementById("sendForm").style.display = "none";
+  document.getElementById("callButton").style.display = "none";
 
   document.getElementById("pageContent").innerHTML = `
     <div class="friends-page">
@@ -1002,6 +1417,7 @@ function showSettings() {
   document.getElementById("sidebarTitle").textContent = "설정";
   document.getElementById("roomTitle").textContent = "설정";
   document.getElementById("sendForm").style.display = "none";
+  document.getElementById("callButton").style.display = "none";
 
   document.getElementById("pageContent").innerHTML = `
     <div class="friends-page">
@@ -1020,7 +1436,7 @@ function showSettings() {
       </button>
 
       <p>잼톡! JamTalk</p>
-      <p>버전 0.6</p>
+      <p>버전 0.7</p>
     </div>
   `;
 
@@ -1034,6 +1450,10 @@ function showSettings() {
 
 async function handleLogout() {
   try {
+    if (currentCallId) {
+      await handleEndCall();
+    }
+
     stopListeners();
     await logout();
   } catch (error) {
@@ -1067,6 +1487,10 @@ onAuthStateChanged(auth, async user => {
     friends = [];
     friendRequests = [];
     chatRooms = [];
+
+    currentCallSession = null;
+    currentCallId = null;
+    currentCallType = null;
 
     showAuthPage("login");
   }
