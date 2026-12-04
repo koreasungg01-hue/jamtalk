@@ -4,10 +4,10 @@ import {
   get,
   set,
   update,
+  onValue,
   push,
   remove,
-  onValue,
-  onChildAdded
+  onDisconnect
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js";
 
 import { db } from "../database/firebase.js";
@@ -19,36 +19,80 @@ const ICE_SERVERS = {
   ]
 };
 
-function createConnection() {
-  return new RTCPeerConnection(ICE_SERVERS);
+function makeCallId() {
+  return push(ref(db, "calls")).key;
 }
 
-function addLocalTracks(pc, stream) {
-  stream.getTracks().forEach(track => {
-    pc.addTrack(track, stream);
-  });
+function stopStream(stream) {
+  if (!stream) return;
+  stream.getTracks().forEach(track => track.stop());
 }
 
-function listenCandidates(path, pc) {
-  return onChildAdded(ref(db, path), async snapshot => {
-    const candidate = snapshot.val();
+function listenToCandidates(candidateRef, peer, onError) {
+  let firstLoad = true;
 
-    if (!candidate) return;
-
-    try {
-      await pc.addIceCandidate(
-        new RTCIceCandidate(candidate)
-      );
-    } catch (error) {
-      console.error("ICE 후보 추가 실패:", error);
+  const unsubscribe = onValue(candidateRef, snapshot => {
+    if (firstLoad) {
+      firstLoad = false;
+      snapshot.forEach(child => {
+        const candidate = child.val();
+        if (candidate) {
+          peer.addIceCandidate(new RTCIceCandidate(candidate))
+            .catch(onError || console.error);
+        }
+      });
+      return;
     }
+
+    snapshot.forEach(child => {
+      const candidate = child.val();
+      if (candidate) {
+        peer.addIceCandidate(new RTCIceCandidate(candidate))
+          .catch(onError || console.error);
+      }
+    });
   });
+
+  return unsubscribe;
+}
+
+function createPeerConnection(onRemoteStream, onStatus) {
+  const peer = new RTCPeerConnection(ICE_SERVERS);
+
+  peer.ontrack = event => {
+    const stream = event.streams?.[0];
+    if (stream && onRemoteStream) onRemoteStream(stream);
+  };
+
+  peer.oniceconnectionstatechange = () => {
+    const state = peer.iceConnectionState;
+
+    if (state === "connected" || state === "completed") {
+      onStatus?.("connected");
+    } else if (state === "checking" || state === "new") {
+      onStatus?.("connecting");
+    } else if (state === "disconnected") {
+      onStatus?.("disconnected");
+    } else if (state === "failed") {
+      onStatus?.("failed");
+    } else if (state === "closed") {
+      onStatus?.("closed");
+    }
+  };
+
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === "failed") {
+      onStatus?.("failed");
+    }
+  };
+
+  return peer;
 }
 
 async function getMicrophone() {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error(
-      "이 브라우저에서는 마이크를 사용할 수 없습니다. HTTPS 환경인지 확인해주세요."
+      "이 브라우저에서는 마이크 기능을 사용할 수 없습니다. HTTPS 주소로 접속했는지 확인해주세요."
     );
   }
 
@@ -62,271 +106,310 @@ async function getMicrophone() {
   });
 }
 
-// -------------------------------------
-// 발신
-// -------------------------------------
+async function writeCandidate(candidateRef, candidate) {
+  const candidateKey = push(candidateRef).key;
+  await set(ref(db, `${candidateRef.toString().replace(
+    `${db._repoInternal?.repoInfo?.toString?.() || ""}`, ""
+  )}/${candidateKey}`), candidate.toJSON());
+}
 
 export async function startCall(
   caller,
   callee,
-  onRemoteStream = () => {},
-  onStatus = () => {}
+  onRemoteStream,
+  onStatus
 ) {
   if (!caller?.uid || !callee?.uid) {
-    throw new Error("통화 사용자 정보가 올바르지 않습니다.");
+    throw new Error("통화 상대 정보를 확인할 수 없습니다.");
   }
 
   if (caller.uid === callee.uid) {
     throw new Error("자기 자신에게 전화할 수 없습니다.");
   }
 
-  const callRef = push(ref(db, "calls"));
-  const callId = callRef.key;
+  let stream = null;
+  let peer = null;
+  let stopCallListener = null;
+  let stopCandidateListener = null;
 
-  const pc = createConnection();
-  const localStream = await getMicrophone();
+  const callId = makeCallId();
 
-  addLocalTracks(pc, localStream);
+  try {
+    stream = await getMicrophone();
+    peer = createPeerConnection(onRemoteStream, onStatus);
 
-  pc.ontrack = event => {
-    const stream = event.streams?.[0];
+    stream.getTracks().forEach(track => {
+      peer.addTrack(track, stream);
+    });
 
-    if (stream) onRemoteStream(stream);
-  };
+    const callRef = ref(db, `calls/${callId}`);
+    const callerCandidatesRef = ref(
+      db,
+      `calls/${callId}/callerCandidates`
+    );
+    const calleeCandidatesRef = ref(
+      db,
+      `calls/${callId}/calleeCandidates`
+    );
 
-  pc.onconnectionstatechange = () => {
-    onStatus(pc.connectionState);
-  };
-
-  pc.onicecandidate = async event => {
-    if (!event.candidate) return;
-
-    try {
-      const candidateRef = push(
-        ref(db, `calls/${callId}/callerCandidates`)
-      );
-
-      await set(candidateRef, event.candidate.toJSON());
-    } catch (error) {
-      console.error("발신 ICE 저장 실패:", error);
-    }
-  };
-
-  const offer = await pc.createOffer();
-  await pc.setLocalDescription(offer);
-
-  await set(callRef, {
-    callId,
-    callerUid: caller.uid,
-    callerName: caller.displayName ||
-      caller.email?.split("@")[0] || "사용자",
-    calleeUid: callee.uid,
-    calleeName: callee.username || "친구",
-    status: "ringing",
-    offer: {
-      type: offer.type,
-      sdp: offer.sdp
-    },
-    createdAt: Date.now()
-  });
-
-  await set(
-    ref(db, `incomingCalls/${callee.uid}/${callId}`),
-    {
-      callId,
-      callerUid: caller.uid,
-      callerName: caller.displayName ||
-        caller.email?.split("@")[0] || "사용자",
-      status: "ringing",
-      createdAt: Date.now()
-    }
-  );
-
-  const stopAnswerListener = onValue(
-    ref(db, `calls/${callId}/answer`),
-    async snapshot => {
-      const answer = snapshot.val();
-
-      if (!answer || pc.currentRemoteDescription) return;
+    peer.onicecandidate = async event => {
+      if (!event.candidate) return;
 
       try {
-        await pc.setRemoteDescription(
-          new RTCSessionDescription(answer)
+        await set(
+          push(callerCandidatesRef),
+          event.candidate.toJSON()
         );
-
-        listenCandidates(
-          `calls/${callId}/calleeCandidates`,
-          pc
-        );
-
-        onStatus("connected");
       } catch (error) {
-        console.error("응답 처리 실패:", error);
-        onStatus("failed");
+        console.error("ICE 후보 저장 오류:", error);
       }
-    }
-  );
+    };
 
-  const stopCallListener = onValue(
-    callRef,
-    snapshot => {
+    const offer = await peer.createOffer();
+    await peer.setLocalDescription(offer);
+
+    await set(callRef, {
+      callId,
+      callerUid: caller.uid,
+      callerName:
+        caller.displayName ||
+        caller.username ||
+        caller.email?.split("@")[0] ||
+        "사용자",
+      calleeUid: callee.uid,
+      calleeName: callee.username || "친구",
+      offer: {
+        type: offer.type,
+        sdp: offer.sdp
+      },
+      answer: null,
+      status: "ringing",
+      createdAt: Date.now()
+    });
+
+    await set(
+      ref(db, `incomingCalls/${callee.uid}/${callId}`),
+      {
+        callId,
+        callerUid: caller.uid,
+        callerName:
+          caller.displayName ||
+          caller.username ||
+          caller.email?.split("@")[0] ||
+          "사용자",
+        createdAt: Date.now()
+      }
+    );
+
+    await onDisconnect(callRef).update({
+      status: "ended",
+      endedAt: Date.now()
+    });
+
+    stopCandidateListener = listenToCandidates(
+      calleeCandidatesRef,
+      peer
+    );
+
+    stopCallListener = onValue(callRef, async snapshot => {
       const data = snapshot.val();
 
-      if (!data || data.status === "ended" ||
-          data.status === "rejected") {
-        onStatus(data?.status || "ended");
-        localStream.getTracks().forEach(track => track.stop());
-        pc.close();
-        stopAnswerListener();
-        stopCallListener();
+      if (!data) {
+        onStatus?.("ended");
+        return;
       }
-    }
-  );
 
-  return {
-    callId,
-    pc,
-    localStream,
-    stopAnswerListener,
-    stopCallListener
-  };
+      if (data.answer && !peer.currentRemoteDescription) {
+        try {
+          await peer.setRemoteDescription(
+            new RTCSessionDescription(data.answer)
+          );
+        } catch (error) {
+          console.error("상대방 응답 설정 오류:", error);
+          onStatus?.("failed");
+        }
+      }
+
+      if (data.status === "rejected") onStatus?.("rejected");
+      if (data.status === "ended") onStatus?.("ended");
+      if (data.status === "connected") onStatus?.("connected");
+    });
+
+    return {
+      callId,
+      peer,
+      stream,
+      cleanup: () => {
+        stopCallListener?.();
+        stopCandidateListener?.();
+        peer?.close();
+        stopStream(stream);
+      }
+    };
+  } catch (error) {
+    stopCallListener?.();
+    stopCandidateListener?.();
+    peer?.close();
+    stopStream(stream);
+
+    await remove(ref(db, `incomingCalls/${callee.uid}/${callId}`))
+      .catch(() => {});
+    await remove(ref(db, `calls/${callId}`))
+      .catch(() => {});
+
+    throw error;
+  }
 }
-
-// -------------------------------------
-// 수신 전화 감시
-// -------------------------------------
 
 export function listenIncomingCalls(uid, callback) {
-  return onValue(
-    ref(db, `incomingCalls/${uid}`),
-    snapshot => {
-      const calls = [];
+  const incomingRef = ref(db, `incomingCalls/${uid}`);
 
-      snapshot.forEach(child => {
-        const call = child.val();
+  return onValue(incomingRef, async snapshot => {
+    const entries = [];
 
-        if (call?.status === "ringing") {
-          calls.push(call);
+    snapshot.forEach(child => {
+      const value = child.val();
+      if (value?.callId) entries.push(value);
+    });
+
+    const validCalls = [];
+
+    for (const entry of entries) {
+      try {
+        const callSnapshot = await get(
+          ref(db, `calls/${entry.callId}`)
+        );
+        const call = callSnapshot.val();
+
+        if (call && call.status === "ringing") {
+          validCalls.push({
+            ...entry,
+            callerName: call.callerName || entry.callerName
+          });
+        } else {
+          await remove(
+            ref(db, `incomingCalls/${uid}/${entry.callId}`)
+          );
         }
-      });
-
-      callback(calls);
+      } catch (error) {
+        console.error("수신 전화 확인 오류:", error);
+      }
     }
-  );
-}
 
-// -------------------------------------
-// 수신 전화 받기
-// -------------------------------------
+    callback(validCalls);
+  });
+}
 
 export async function acceptCall(
   callId,
-  onRemoteStream = () => {},
-  onStatus = () => {}
+  onRemoteStream,
+  onStatus
 ) {
-  const callRef = ref(db, `calls/${callId}`);
-  const snapshot = await get(callRef);
+  let stream = null;
+  let peer = null;
+  let stopCallListener = null;
+  let stopCandidateListener = null;
 
-  if (!snapshot.exists()) {
-    throw new Error("통화 정보를 찾을 수 없습니다.");
-  }
+  try {
+    const callRef = ref(db, `calls/${callId}`);
+    const snapshot = await get(callRef);
+    const call = snapshot.val();
 
-  const call = snapshot.val();
-
-  if (call.status !== "ringing") {
-    throw new Error("이미 종료되었거나 응답한 전화입니다.");
-  }
-
-  const pc = createConnection();
-  const localStream = await getMicrophone();
-
-  addLocalTracks(pc, localStream);
-
-  pc.ontrack = event => {
-    const stream = event.streams?.[0];
-
-    if (stream) onRemoteStream(stream);
-  };
-
-  pc.onconnectionstatechange = () => {
-    onStatus(pc.connectionState);
-  };
-
-  pc.onicecandidate = async event => {
-    if (!event.candidate) return;
-
-    try {
-      const candidateRef = push(
-        ref(db, `calls/${callId}/calleeCandidates`)
-      );
-
-      await set(candidateRef, event.candidate.toJSON());
-    } catch (error) {
-      console.error("수신 ICE 저장 실패:", error);
+    if (!call || call.status !== "ringing") {
+      throw new Error("이미 종료되었거나 받을 수 없는 전화입니다.");
     }
-  };
 
-  await pc.setRemoteDescription(
-    new RTCSessionDescription(call.offer)
-  );
+    stream = await getMicrophone();
+    peer = createPeerConnection(onRemoteStream, onStatus);
 
-  const answer = await pc.createAnswer();
-  await pc.setLocalDescription(answer);
+    stream.getTracks().forEach(track => {
+      peer.addTrack(track, stream);
+    });
 
-  await update(callRef, {
-    answer: {
-      type: answer.type,
-      sdp: answer.sdp
-    },
-    status: "connected"
-  });
+    const callerCandidatesRef = ref(
+      db,
+      `calls/${callId}/callerCandidates`
+    );
+    const calleeCandidatesRef = ref(
+      db,
+      `calls/${callId}/calleeCandidates`
+    );
 
-  await remove(
-    ref(db, `incomingCalls/${call.calleeUid}/${callId}`)
-  );
+    peer.onicecandidate = async event => {
+      if (!event.candidate) return;
 
-  const stopCandidateListener = listenCandidates(
-    `calls/${callId}/callerCandidates`,
-    pc
-  );
+      try {
+        await set(
+          push(calleeCandidatesRef),
+          event.candidate.toJSON()
+        );
+      } catch (error) {
+        console.error("ICE 후보 저장 오류:", error);
+      }
+    };
 
-  const stopCallListener = onValue(
-    callRef,
-    snapshot => {
+    await peer.setRemoteDescription(
+      new RTCSessionDescription(call.offer)
+    );
+
+    stopCandidateListener = listenToCandidates(
+      callerCandidatesRef,
+      peer
+    );
+
+    const answer = await peer.createAnswer();
+    await peer.setLocalDescription(answer);
+
+    await update(callRef, {
+      answer: {
+        type: answer.type,
+        sdp: answer.sdp
+      },
+      status: "connecting"
+    });
+
+    await remove(
+      ref(db, `incomingCalls/${call.calleeUid}/${callId}`)
+    );
+
+    stopCallListener = onValue(callRef, snapshot => {
       const data = snapshot.val();
 
-      if (!data || data.status === "ended" ||
-          data.status === "rejected") {
-        onStatus(data?.status || "ended");
-        localStream.getTracks().forEach(track => track.stop());
-        pc.close();
-        stopCandidateListener();
-        stopCallListener();
+      if (!data || data.status === "ended") {
+        onStatus?.("ended");
+      } else if (data.status === "rejected") {
+        onStatus?.("rejected");
       }
-    }
-  );
+    });
 
-  return {
-    callId,
-    pc,
-    localStream,
-    stopCandidateListener,
-    stopCallListener
-  };
+    return {
+      callId,
+      peer,
+      stream,
+      cleanup: () => {
+        stopCallListener?.();
+        stopCandidateListener?.();
+        peer?.close();
+        stopStream(stream);
+      }
+    };
+  } catch (error) {
+    stopCallListener?.();
+    stopCandidateListener?.();
+    peer?.close();
+    stopStream(stream);
+    throw error;
+  }
 }
 
-// -------------------------------------
-// 전화 거절
-// -------------------------------------
-
 export async function rejectCall(callId, uid) {
-  const snapshot = await get(ref(db, `calls/${callId}`));
-
-  if (!snapshot.exists()) return;
-
+  const callRef = ref(db, `calls/${callId}`);
+  const snapshot = await get(callRef);
   const call = snapshot.val();
 
-  await update(ref(db, `calls/${callId}`), {
+  if (!call) return;
+
+  await update(callRef, {
     status: "rejected",
     endedAt: Date.now()
   });
@@ -334,57 +417,43 @@ export async function rejectCall(callId, uid) {
   await remove(
     ref(db, `incomingCalls/${uid}/${callId}`)
   );
-
-  await remove(
-    ref(db, `incomingCalls/${call.callerUid}/${callId}`)
-  );
 }
 
-// -------------------------------------
-// 통화 종료
-// -------------------------------------
-
-export async function endCall(callId, uid, callSession = null) {
-  if (callSession) {
-    callSession.localStream?.getTracks().forEach(track => {
-      track.stop();
-    });
-
-    callSession.pc?.close();
-
-    callSession.stopAnswerListener?.();
-    callSession.stopCandidateListener?.();
-    callSession.stopCallListener?.();
-  }
-
-  const snapshot = await get(ref(db, `calls/${callId}`));
-
-  if (snapshot.exists()) {
-    const call = snapshot.val();
+export async function endCall(callId, uid, callSession) {
+  try {
+    callSession?.cleanup?.();
 
     await update(ref(db, `calls/${callId}`), {
       status: "ended",
-      endedAt: Date.now()
+      endedAt: Date.now(),
+      endedBy: uid
     });
 
-    await remove(
-      ref(db, `incomingCalls/${call.calleeUid}/${callId}`)
-    );
+    const snapshot = await get(ref(db, `calls/${callId}`));
+    const call = snapshot.val();
 
-    await remove(
-      ref(db, `incomingCalls/${call.callerUid}/${callId}`)
-    );
+    if (call?.callerUid) {
+      await remove(
+        ref(db, `incomingCalls/${call.callerUid}/${callId}`)
+      );
+    }
+
+    if (call?.calleeUid) {
+      await remove(
+        ref(db, `incomingCalls/${call.calleeUid}/${callId}`)
+      );
+    }
+  } catch (error) {
+    console.error("통화 종료 처리 오류:", error);
+    throw error;
   }
 }
 
-// -------------------------------------
-// 음소거
-// -------------------------------------
-
 export function setCallMuted(callSession, muted) {
-  if (!callSession?.localStream) return;
+  const stream = callSession?.stream;
+  if (!stream) return;
 
-  callSession.localStream.getAudioTracks().forEach(track => {
+  stream.getAudioTracks().forEach(track => {
     track.enabled = !muted;
   });
 }
