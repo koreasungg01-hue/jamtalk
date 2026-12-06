@@ -1,4 +1,3 @@
-
 import { auth, db } from "./database/firebase.js";
 
 import {
@@ -297,8 +296,7 @@ function showMessenger() {
         </div>
       </main>
     </div>
-
-    <div id="callOverlay" class="call-overlay" hidden></div>
+        <div id="callOverlay" class="call-overlay" hidden></div>
     <audio id="remoteAudio" autoplay playsinline></audio>
   `;
 
@@ -598,7 +596,7 @@ function showCallScreen(name, status, type) {
   overlay.hidden = false;
 
   overlay.innerHTML = `
-    <div class="call-card">
+      <div class="call-card">
       <div class="call-small-label">JAMTALK VOICE</div>
 
       <div class="call-avatar">👤</div>
@@ -898,7 +896,7 @@ function renderChatList() {
       (currentRoomId === room.id ? "active" : "");
 
     const avatar = document.createElement("div");
-    avatar.className = "avatar";
+        avatar.className = "avatar";
     avatar.textContent = room.type === "group" ? "👥" : "👤";
 
     const info = document.createElement("div");
@@ -1198,7 +1196,7 @@ function showCreateChatPage() {
 
   createButton.onclick = async () => {
     const selectedFriends = friends.filter(friend =>
-      selected.has(friend.uid)
+            selected.has(friend.uid)
     );
 
     if (selectedFriends.length === 0) return;
@@ -1498,7 +1496,7 @@ function showFriendSearch() {
 
 function setupEmojiPicker() {
   const emojiButton = document.getElementById("emojiButton");
-  const emojiPanel = document.getElementById("emojiPanel");
+    const emojiPanel = document.getElementById("emojiPanel");
   const emojiGrid = document.getElementById("emojiGrid");
 
   if (!emojiButton || !emojiPanel || !emojiGrid) return;
@@ -1632,30 +1630,3 @@ onAuthStateChanged(auth, async user => {
     showAuthPage("login");
   }
 });
-
-/* 채팅 입력창 전화 버튼 */
-#openCallPicker.call-picker-button {
-  display: flex !important;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  border: none;
-  border-radius: 14px;
-  background: #eaf2ff;
-  color: #2878f0;
-  font-size: 23px;
-  cursor: pointer;
-  transition: background 0.2s, transform 0.2s;
-}
-
-#openCallPicker.call-picker-button:hover {
-  background: #d8e8ff;
-  transform: scale(1.05);
-}
-
-#openCallPicker.call-picker-button:active {
-  transform: scale(0.95);
-}
