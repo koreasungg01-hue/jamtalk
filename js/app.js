@@ -1639,17 +1639,13 @@ onAuthStateChanged(auth, async user => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-
   width: 44px;
   height: 44px;
   min-width: 44px;
-
   border: none;
   border-radius: 14px;
-
   background: #eaf2ff;
   color: #2878f0;
-
   font-size: 23px;
   cursor: pointer;
   transition: background 0.2s, transform 0.2s;
