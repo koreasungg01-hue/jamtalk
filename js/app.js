@@ -173,6 +173,18 @@ function showAuthPage(mode = "login") {
             ? "이미 계정이 있나요? 로그인"
             : "계정이 없나요? 회원가입"}
         </button>
+
+        ${!isSignup ? `
+          <div style="margin-top:24px;padding-top:20px;border-top:1px solid #e8edf5;text-align:center;">
+            <p style="margin:0 0 12px;color:#64748b;font-size:14px;">
+              앱에서 실행하시는 건 어떠신가요?
+            </p>
+            <a href="https://github.com/koreasungg01-hue/jamtalk/releases/latest/download/app-debug.apk"
+              style="display:block;padding:13px 18px;border-radius:12px;background:#2878f0;color:#fff;text-decoration:none;font-weight:700;">
+              앱 다운로드 하기
+            </a>
+          </div>
+        ` : ""}
       </div>
     </div>
   `;
@@ -330,7 +342,6 @@ function showMessenger() {
   setupChatRoomListener();
   setupIncomingCallListener();
 }
-
 // -------------------------------------
 // 전화할 친구 선택
 // -------------------------------------
@@ -677,8 +688,7 @@ function startCallDurationTimer() {
         `${String(remainingSeconds).padStart(2, "0")}`;
     }
   }, 1000);
-}
-
+       }
 // -------------------------------------
 // 상대방 음성 재생
 // -------------------------------------
@@ -876,45 +886,39 @@ function renderChatList() {
     <button class="chat-list-item ${
       currentRoomType === "global" ? "active" : ""
     }" id="globalRoom">
-      <div class="avatar">🌐</div>
-      <div class="chat-list-info">
+      <div class="chat-avatar">🌐</div>
+      <div class="chat-info">
         <strong>전체 채팅</strong>
         <span>모두와 대화하기</span>
       </div>
     </button>
+
+    ${filtered.map(room => `
+      <button class="chat-list-item ${
+        currentRoomId === room.id ? "active" : ""
+      }" data-room-id="${escapeHTML(room.id)}">
+        <div class="chat-avatar">💬</div>
+        <div class="chat-info">
+          <strong>${escapeHTML(room.name || "채팅방")}</strong>
+          <span>${room.type === "group" ? "그룹 채팅" : "1:1 채팅"}</span>
+        </div>
+      </button>
+    `).join("")}
   `;
 
   document.getElementById("globalRoom").onclick = () => {
     openRoom("global", "global");
   };
 
-  filtered.forEach(room => {
-    const item = document.createElement("button");
+  list.querySelectorAll("[data-room-id]").forEach(button => {
+    button.onclick = () => {
+      const roomId = button.dataset.roomId;
+      const room = chatRooms.find(item => item.id === roomId);
 
-    item.className =
-      "chat-list-item " +
-      (currentRoomId === room.id ? "active" : "");
+      if (!room) return;
 
-    const avatar = document.createElement("div");
-        avatar.className = "avatar";
-    avatar.textContent = room.type === "group" ? "👥" : "👤";
-
-    const info = document.createElement("div");
-    info.className = "chat-list-info";
-
-    const title = document.createElement("strong");
-    title.textContent = room.name || "채팅방";
-
-    const preview = document.createElement("span");
-    preview.textContent =
-      room.lastMessage || "대화를 시작해보세요.";
-
-    info.append(title, preview);
-    item.append(avatar, info);
-
-    item.onclick = () => openRoom(room.id, room.type);
-
-    list.appendChild(item);
+      openRoom(roomId, room.type || "direct");
+    };
   });
 }
 
@@ -997,8 +1001,7 @@ function addMessageToScreen(message) {
     const area = document.getElementById("pageContent");
     if (area) area.scrollTop = area.scrollHeight;
   });
-}
-
+  }
 // -------------------------------------
 // 공개 채팅
 // -------------------------------------
@@ -1231,7 +1234,6 @@ function showCreateChatPage() {
     }
   };
 }
-
 // -------------------------------------
 // 친구 시스템
 // -------------------------------------
@@ -1488,15 +1490,14 @@ function showFriendSearch() {
           `<p class="error-message">${escapeHTML(error.message)}</p>`;
       }
     };
-}
-
+                                           }
 // -------------------------------------
 // 이모지
 // -------------------------------------
 
 function setupEmojiPicker() {
   const emojiButton = document.getElementById("emojiButton");
-    const emojiPanel = document.getElementById("emojiPanel");
+  const emojiPanel = document.getElementById("emojiPanel");
   const emojiGrid = document.getElementById("emojiGrid");
 
   if (!emojiButton || !emojiPanel || !emojiGrid) return;
@@ -1562,6 +1563,11 @@ function showSettings() {
         </div>
       </div>
 
+      <a href="https://github.com/koreasungg01-hue/jamtalk/releases/latest/download/app-debug.apk"
+        style="display:block;margin:18px 0;padding:14px 18px;border-radius:12px;background:#2878f0;color:#fff;text-align:center;text-decoration:none;font-weight:700;">
+        📲 앱 다운로드 하기
+      </a>
+
       <button id="settingsLogout" class="primary-button">
         로그아웃
       </button>
@@ -1574,7 +1580,6 @@ function showSettings() {
   document.getElementById("settingsLogout").onclick =
     handleLogout;
 }
-
 // -------------------------------------
 // 로그아웃
 // -------------------------------------
