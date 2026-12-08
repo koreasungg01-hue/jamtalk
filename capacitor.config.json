@@ -1,0 +1,13 @@
+{
+  "appId": "com.jamtalk.app",
+  "appName": "잼톡",
+  "webDir": "www",
+  "server": {
+    "url": "https://koreasungg01-hue.github.io/jamtalk/",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
