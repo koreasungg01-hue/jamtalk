@@ -291,13 +291,63 @@ function showMessenger() {
           <button type="button" id="emojiButton"
             aria-label="이모지">😊</button>
 
-          <input id="messageInput"
+          <textarea
+            id="messageInput"
             placeholder="메시지를 입력하세요..."
-            maxlength="500" autocomplete="off">
+            maxlength="2000"
+            rows="1"
+            autocomplete="off"
+          ></textarea>
 
           <button type="button" id="openCallPicker"
             class="call-picker-button"
             title="음성 통화"
+            aria-label="음성 통화">☎</button>
+
+          <button type="submit" class="send-button">전송</button>
+        </form>
+
+        <div id="emojiPanel" class="emoji-panel" hidden>
+          <div id="emojiGrid"></div>
+        </div>
+      </main>
+    </div>
+
+    <div id="callOverlay" class="call-overlay" hidden></div>
+    <audio id="remoteAudio" autoplay playsinline></audio>
+  `;
+
+  document.getElementById("chatTab").onclick = showMessenger;
+  document.getElementById("friendsTab").onclick = showFriendsPage;
+  document.getElementById("settingsTab").onclick = showSettings;
+  document.getElementById("logoutButton").onclick = handleLogout;
+
+  document.getElementById("addButton").onclick = showCreateChatPage;
+  document.getElementById("mobileBackButton").onclick = closeMobileChat;
+
+  document.getElementById("openCallPicker").onclick =
+    showCallPicker;
+
+  document.getElementById("infoButton").onclick = () => {
+    if (currentRoomType === "global") {
+      alert("잼톡 공개 채팅방입니다.");
+    } else {
+      alert("채팅방: " + getCurrentRoomName());
+    }
+  };
+
+  document.getElementById("searchInput").oninput = renderChatList;
+
+  if (isSmallScreen()) closeMobileChat();
+
+  renderChatList();
+  setupGlobalChat();
+  setupEmojiPicker();
+  setupMessageInput();
+  setupFriendListeners();
+  setupChatRoomListener();
+  setupIncomingCallListener();
+}
             aria-label="음성 통화">☎</button>
 
           <button type="submit" class="send-button">전송</button>
@@ -597,8 +647,6 @@ async function handleRejectIncomingCall() {
 }
 
 // -------------------------------------
-// 통화 화면
-// -------------------------------------
 
 function showCallScreen(name, status, type) {
   const overlay = document.getElementById("callOverlay");
@@ -688,7 +736,8 @@ function startCallDurationTimer() {
         `${String(remainingSeconds).padStart(2, "0")}`;
     }
   }, 1000);
-       }
+}
+
 // -------------------------------------
 // 상대방 음성 재생
 // -------------------------------------
@@ -898,7 +947,7 @@ function renderChatList() {
         currentRoomId === room.id ? "active" : ""
       }" data-room-id="${escapeHTML(room.id)}">
         <div class="chat-avatar">💬</div>
-        <div class="chat-info">
+                <div class="chat-info">
           <strong>${escapeHTML(room.name || "채팅방")}</strong>
           <span>${room.type === "group" ? "그룹 채팅" : "1:1 채팅"}</span>
         </div>
@@ -1001,7 +1050,8 @@ function addMessageToScreen(message) {
     const area = document.getElementById("pageContent");
     if (area) area.scrollTop = area.scrollHeight;
   });
-  }
+}
+
 // -------------------------------------
 // 공개 채팅
 // -------------------------------------
@@ -1033,6 +1083,7 @@ function setupGlobalChat() {
       if (!text) return;
 
       input.value = "";
+      input.style.height = "auto";
 
       try {
         const messageRef = push(ref(db, "messages"));
@@ -1045,6 +1096,7 @@ function setupGlobalChat() {
         });
       } catch (error) {
         input.value = text;
+        input.dispatchEvent(new Event("input"));
         showError("메시지 전송 실패: " + error.message);
       }
     };
@@ -1073,11 +1125,13 @@ function setupPrivateChat(roomId) {
       if (!text) return;
 
       input.value = "";
+      input.style.height = "auto";
 
       try {
         await sendRoomMessage(roomId, currentUser, text);
       } catch (error) {
         input.value = text;
+        input.dispatchEvent(new Event("input"));
         showError("메시지 전송 실패: " + error.message);
       }
     };
@@ -1197,9 +1251,8 @@ function showCreateChatPage() {
     };
   });
 
-  createButton.onclick = async () => {
-    const selectedFriends = friends.filter(friend =>
-            selected.has(friend.uid)
+  createButton.onclick = async () => {    const selectedFriends = friends.filter(friend =>
+      selected.has(friend.uid)
     );
 
     if (selectedFriends.length === 0) return;
@@ -1234,6 +1287,7 @@ function showCreateChatPage() {
     }
   };
 }
+
 // -------------------------------------
 // 친구 시스템
 // -------------------------------------
@@ -1490,7 +1544,8 @@ function showFriendSearch() {
           `<p class="error-message">${escapeHTML(error.message)}</p>`;
       }
     };
-                                           }
+}
+
 // -------------------------------------
 // 이모지
 // -------------------------------------
@@ -1498,7 +1553,7 @@ function showFriendSearch() {
 function setupEmojiPicker() {
   const emojiButton = document.getElementById("emojiButton");
   const emojiPanel = document.getElementById("emojiPanel");
-  const emojiGrid = document.getElementById("emojiGrid");
+    const emojiGrid = document.getElementById("emojiGrid");
 
   if (!emojiButton || !emojiPanel || !emojiGrid) return;
 
@@ -1521,6 +1576,7 @@ function setupEmojiPicker() {
     button.onclick = () => {
       const input = document.getElementById("messageInput");
       input.value += button.textContent;
+      input.dispatchEvent(new Event("input"));
       input.focus();
     };
   });
@@ -1531,6 +1587,29 @@ function setupEmojiPicker() {
       !emojiButton.contains(event.target)
     ) {
       emojiPanel.hidden = true;
+    }
+  });
+}
+
+// -------------------------------------
+// 메시지 입력창 자동 높이 조절
+// -------------------------------------
+
+function setupMessageInput() {
+  const input = document.getElementById("messageInput");
+  if (!input) return;
+
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 130) + "px";
+  });
+
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+
+      const form = document.getElementById("sendForm");
+      if (form) form.requestSubmit();
     }
   });
 }
@@ -1580,6 +1659,7 @@ function showSettings() {
   document.getElementById("settingsLogout").onclick =
     handleLogout;
 }
+
 // -------------------------------------
 // 로그아웃
 // -------------------------------------
