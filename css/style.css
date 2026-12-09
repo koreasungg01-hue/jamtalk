@@ -1094,3 +1094,31 @@ button:focus-visible, input:focus-visible {
 #openCallPicker.call-picker-button:active {
   transform: scale(0.95);
 }
+
+.chat-image {
+  display: block;
+  width: auto;
+  max-width: min(260px, 100%);
+  max-height: 300px;
+  margin-top: 5px;
+  border-radius: 12px;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+
+.image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, .9);
+}
+
+.image-viewer img {
+  max-width: 100%;
+  max-height: 90%;
+  object-fit: contain;
+}
