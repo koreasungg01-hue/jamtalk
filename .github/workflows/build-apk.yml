@@ -45,7 +45,7 @@ jobs:
         run: |
           unzip -o jamtalk-apk.zip -d icon-package
           mkdir -p android/app/src/main/res
-          cp -R icon-package/android-res/. android/app/src/main/res/
+          cp -R icon-package/jamtalk-apk/android-res/. android/app/src/main/res/
 
       - name: Add permissions
         run: |
