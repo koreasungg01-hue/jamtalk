@@ -1715,3 +1715,36 @@ onAuthStateChanged(auth, async user => {
     showAuthPage("login");
   }
 });
+
+function setupPhotoUpload() {
+  const button = document.getElementById("photoButton");
+  const input = document.getElementById("photoInput");
+
+  if (!button || !input) return;
+
+  button.onclick = () => input.click();
+
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+
+    if (currentRoomType === "global") {
+      alert("현재 공개 채팅방 사진 전송은 아직 지원하지 않습니다.");
+      input.value = "";
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "⏳";
+
+    try {
+      await uploadChatPhoto(currentRoomId, currentUser, file);
+      input.value = "";
+    } catch (error) {
+      alert(error.message || "사진 전송에 실패했습니다.");
+    } finally {
+      button.disabled = false;
+      button.textContent = "📷";
+    }
+  };
+}
