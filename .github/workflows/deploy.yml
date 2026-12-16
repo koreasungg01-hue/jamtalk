@@ -4,7 +4,7 @@ name: JamTalk ZIP Deploy
 on:
   push:
     paths:
-      - "JamTalk-v2.0-full-project.zip"
+      - "JamTalk-modularized-fixed.zip"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -22,25 +22,53 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+
     runs-on: ubuntu-latest
 
     steps:
+      # 1. 저장소 가져오기
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 2. ZIP 파일 존재 확인
+      - name: Check ZIP file
+        run: |
+          echo "저장소 파일 목록:"
+          ls -la
+
+          if [ ! -f "JamTalk-modularized-fixed.zip" ]; then
+            echo "오류: ZIP 파일을 찾을 수 없습니다."
+            exit 1
+          fi
+
+      # 3. JamTalk 압축 해제
       - name: Extract JamTalk ZIP
         run: |
           mkdir -p site
-          unzip -o JamTalk-v2.0-full-project.zip -d site
+          unzip -o JamTalk-modularized-fixed.zip -d site
 
+          echo "압축 해제 결과:"
+          find site -maxdepth 3 -type f
+
+      # 4. index.html 확인
+      - name: Check index.html
+        run: |
+          if [ ! -f "site/jamtalk/index.html" ]; then
+            echo "오류: site/jamtalk/index.html을 찾을 수 없습니다."
+            exit 1
+          fi
+
+      # 5. GitHub Pages 설정
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
+      # 6. 배포 파일 업로드
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: site/jamtalk
 
+      # 7. GitHub Pages 배포
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
