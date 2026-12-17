@@ -1,10 +1,10 @@
 
-name: JamTalk Voice Call Deploy
+name: JamTalk Full VoiceCall Login Deploy
 
 on:
   push:
     paths:
-      - "JamTalk-VoiceCall.zip"
+      - "JamTalk-Full-VoiceCall-Login.zip"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -20,6 +20,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -32,19 +33,24 @@ jobs:
         run: |
           echo "저장소 파일 목록:"
           ls -la
-          test -f "JamTalk-VoiceCall.zip" || {
-            echo "JamTalk-VoiceCall.zip 파일을 찾을 수 없습니다."
+
+          if [ ! -f "JamTalk-Full-VoiceCall-Login.zip" ]; then
+            echo "오류: JamTalk-Full-VoiceCall-Login.zip 파일을 찾을 수 없습니다."
             exit 1
-          }
+          fi
 
       - name: Extract JamTalk ZIP
         run: |
           mkdir -p site
-          unzip -o JamTalk-VoiceCall.zip -d site
+          unzip -o JamTalk-Full-VoiceCall-Login.zip -d site
           find site -maxdepth 4 -type f
 
       - name: Check index.html
-        run: test -f "site/jamtalk/index.html"
+        run: |
+          if [ ! -f "site/jamtalk/index.html" ]; then
+            echo "오류: site/jamtalk/index.html을 찾을 수 없습니다."
+            exit 1
+          fi
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
