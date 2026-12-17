@@ -1,10 +1,10 @@
 
-name: JamTalk Full VoiceCall Login Deploy
+name: JamTalk FIX1 Deploy
 
 on:
   push:
     paths:
-      - "JamTalk-Full-VoiceCall-Login.zip"
+      - "JamTalk-Full-VoiceCall-Login-FIX1.zip"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -20,7 +20,6 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -29,33 +28,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check ZIP file
+      - name: Check ZIP
         run: |
-          echo "저장소 파일 목록:"
           ls -la
+          test -f "JamTalk-Full-VoiceCall-Login-FIX1.zip"
 
-          if [ ! -f "JamTalk-Full-VoiceCall-Login.zip" ]; then
-            echo "오류: JamTalk-Full-VoiceCall-Login.zip 파일을 찾을 수 없습니다."
-            exit 1
-          fi
-
-      - name: Extract JamTalk ZIP
+      - name: Extract
         run: |
           mkdir -p site
-          unzip -o JamTalk-Full-VoiceCall-Login.zip -d site
-          find site -maxdepth 4 -type f
+          unzip -o JamTalk-Full-VoiceCall-Login-FIX1.zip -d site
 
-      - name: Check index.html
+      - name: Check index
         run: |
-          if [ ! -f "site/jamtalk/index.html" ]; then
-            echo "오류: site/jamtalk/index.html을 찾을 수 없습니다."
-            exit 1
-          fi
+          test -f "site/jamtalk/index.html"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload Pages artifact
+      - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: site/jamtalk
