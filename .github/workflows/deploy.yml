@@ -4,7 +4,7 @@ name: JamTalk Full Deploy
 on:
   push:
     paths:
-      - "JamTalk-APK-Markdown-Profile-v2.2.1-Base64.zip"
+      - "JamTalk-APK-Markdown-Profile-v2.2.2-FirebaseKey-FIX.zip"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -19,11 +19,11 @@ concurrency:
 
 jobs:
   deploy:
+    runs-on: ubuntu-latest
+
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-
-    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
@@ -31,25 +31,26 @@ jobs:
 
       - name: Check ZIP
         run: |
-          echo "저장소 파일 확인"
           ls -la
-          test -f "JamTalk-APK-Markdown-Profile-v2.2.1-Base64.zip"
+          test -f "JamTalk-APK-Markdown-Profile-v2.2.2-FirebaseKey-FIX.zip"
 
-      - name: Extract JamTalk
+      - name: Extract
         run: |
-          mkdir -p site
-          unzip -o "JamTalk-APK-Markdown-Profile-v2.2.1-Base64.zip" -d extracted
+          mkdir -p extracted site
+          unzip -o "JamTalk-APK-Markdown-Profile-v2.2.2-FirebaseKey-FIX.zip" -d extracted
+          test -f extracted/jamtalk/index.html
           cp -r extracted/jamtalk/. site/
 
-      - name: Check Required Files
+      - name: Check Files
         run: |
-          test -f "site/index.html"
-          echo "JamTalk 파일 확인 완료"
+          test -f site/index.html
+          test -f site/js/core/app.js
+          test -f site/js/services/firebase.js
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload Pages Artifact
+      - name: Upload Pages
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
