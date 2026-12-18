@@ -1,10 +1,10 @@
 
-name: JamTalk Full Deploy
+name: JamTalk Diagnostic Deploy
 
 on:
   push:
     paths:
-      - "JamTalk-APK-Markdown-Profile-v2.2.2-FirebaseKey-FIX.zip"
+      - "JamTalk-v2.2.3-DIAGNOSTIC.zip"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -20,7 +20,6 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -32,12 +31,12 @@ jobs:
       - name: Check ZIP
         run: |
           ls -la
-          test -f "JamTalk-APK-Markdown-Profile-v2.2.2-FirebaseKey-FIX.zip"
+          test -f "JamTalk-v2.2.3-DIAGNOSTIC.zip"
 
       - name: Extract
         run: |
           mkdir -p extracted site
-          unzip -o "JamTalk-APK-Markdown-Profile-v2.2.2-FirebaseKey-FIX.zip" -d extracted
+          unzip -o "JamTalk-v2.2.3-DIAGNOSTIC.zip" -d extracted
           test -f extracted/jamtalk/index.html
           cp -r extracted/jamtalk/. site/
 
@@ -47,14 +46,14 @@ jobs:
           test -f site/js/core/app.js
           test -f site/js/services/firebase.js
 
-      - name: Configure Pages
+      - name: Deploy Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload Pages
+      - name: Upload
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
-      - name: Deploy
+      - name: Publish
         id: deployment
         uses: actions/deploy-pages@v4
