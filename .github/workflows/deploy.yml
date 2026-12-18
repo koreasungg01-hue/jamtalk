@@ -1,10 +1,10 @@
 
-name: JamTalk FIX1 Deploy
+name: JamTalk APK Integrated Deploy
 
 on:
   push:
     paths:
-      - "JamTalk-Full-VoiceCall-Login-FIX1.zip"
+      - "JamTalk-APK-Integrated.zip"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -20,33 +20,30 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Check ZIP
         run: |
           ls -la
-          test -f "JamTalk-Full-VoiceCall-Login-FIX1.zip"
+          test -f "JamTalk-APK-Integrated.zip"
 
       - name: Extract
         run: |
           mkdir -p site
-          unzip -o JamTalk-Full-VoiceCall-Login-FIX1.zip -d site
+          unzip -o JamTalk-APK-Integrated.zip -d site
 
       - name: Check index
-        run: |
-          test -f "site/jamtalk/index.html"
+        run: test -f "site/jamtalk/index.html"
 
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v5
 
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: site/jamtalk
 
