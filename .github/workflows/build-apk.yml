@@ -1,0 +1,80 @@
+
+name: Build JamTalk Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "JamTalk-APK-Integrated.zip"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Extract project
+        run: |
+          unzip -o JamTalk-APK-Integrated.zip -d bundle
+
+      - name: Install Capacitor
+        working-directory: bundle/jamtalk-apk
+        run: npm install
+
+      - name: Add Android
+        working-directory: bundle/jamtalk-apk
+        run: npx cap add android
+
+      - name: Add microphone permissions
+        working-directory: bundle/jamtalk-apk
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <application|' "$MANIFEST"
+
+      - name: Apply app icon
+        working-directory: bundle/jamtalk-apk
+        run: |
+          RES=android/app/src/main/res
+          rm -f $RES/mipmap-*/ic_launcher*.png
+          rm -f $RES/mipmap-anydpi-v26/ic_launcher*.xml
+          rm -f $RES/drawable/ic_launcher_background.xml
+          rm -f $RES/drawable-v24/ic_launcher_foreground.xml
+          cp -r android-res/. $RES/
+
+      - name: Sync Android
+        working-directory: bundle/jamtalk-apk
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: bundle/jamtalk-apk/android
+        run: ./gradlew assembleDebug
+
+      - name: Prepare APK
+        run: |
+          mkdir -p dist
+          cp bundle/jamtalk-apk/android/app/build/outputs/apk/debug/app-debug.apk dist/jamtalk.apk
+
+      - name: Publish APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: JamTalk Latest APK
+          files: dist/jamtalk.apk
+          make_latest: true
+          overwrite_files: true
+          generate_release_notes: false
