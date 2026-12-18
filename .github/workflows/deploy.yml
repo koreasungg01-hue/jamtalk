@@ -1,10 +1,10 @@
 
-name: JamTalk Diagnostic Deploy
+name: JamTalk Full VoiceCall Login Deploy
 
 on:
   push:
     paths:
-      - "JamTalk-v2.2.3-DIAGNOSTIC.zip"
+      - "JamTalk-v2.2.5-SYNTAX-FIX.zip"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -20,40 +20,48 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check ZIP
+      - name: Check ZIP file
         run: |
+          echo "저장소 파일 목록:"
           ls -la
-          test -f "JamTalk-v2.2.3-DIAGNOSTIC.zip"
 
-      - name: Extract
+          if [ ! -f "JamTalk-v2.2.5-SYNTAX-FIX.zip" ]; then
+            echo "오류: JamTalk ZIP 파일을 찾을 수 없습니다."
+            exit 1
+          fi
+
+      - name: Extract JamTalk project
         run: |
-          mkdir -p extracted site
-          unzip -o "JamTalk-v2.2.3-DIAGNOSTIC.zip" -d extracted
-          test -f extracted/jamtalk/index.html
-          cp -r extracted/jamtalk/. site/
+          mkdir -p site
+          unzip -o "JamTalk-v2.2.5-SYNTAX-FIX.zip" -d site
 
-      - name: Check Files
+          echo "압축 해제 완료"
+          find site -maxdepth 4 -type f
+
+      - name: Verify index.html
         run: |
-          test -f site/index.html
-          test -f site/js/core/app.js
-          test -f site/js/services/firebase.js
+          if [ ! -f "site/jamtalk/index.html" ]; then
+            echo "오류: site/jamtalk/index.html을 찾을 수 없습니다."
+            exit 1
+          fi
 
-      - name: Deploy Pages
+      - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: site/jamtalk
 
-      - name: Publish
+      - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
