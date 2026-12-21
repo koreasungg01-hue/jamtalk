@@ -1,11 +1,14 @@
 
-name: JamTalk Full VoiceCall Login Deploy
+name: Deploy JamTalk v2.2.7
 
 on:
   push:
+    branches:
+      - main
     paths:
-      - "JamTalk-v2.2.5-SYNTAX-FIX.zip"
-      - ".github/workflows/deploy.yml"
+      - 'JamTalk-v2.2.7.zip'
+      - '.github/workflows/deploy.yml'
+
   workflow_dispatch:
 
 permissions:
@@ -14,7 +17,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: github-pages
   cancel-in-progress: true
 
 jobs:
@@ -31,36 +34,35 @@ jobs:
 
       - name: Check ZIP file
         run: |
-          echo "저장소 파일 목록:"
-          ls -la
-
-          if [ ! -f "JamTalk-v2.2.5-SYNTAX-FIX.zip" ]; then
-            echo "오류: JamTalk ZIP 파일을 찾을 수 없습니다."
+          test -f JamTalk-v2.2.7.zip || {
+            echo "JamTalk-v2.2.7.zip not found!"
             exit 1
+          }
+
+      - name: Extract JamTalk
+        run: |
+          mkdir -p extracted site
+          unzip -q JamTalk-v2.2.7.zip -d extracted
+
+          if [ -d "extracted/jamtalk" ]; then
+            cp -a extracted/jamtalk/. site/
+          elif [ -d "extracted" ]; then
+            cp -a extracted/. site/
           fi
 
-      - name: Extract JamTalk project
-        run: |
-          mkdir -p site
-          unzip -o "JamTalk-v2.2.5-SYNTAX-FIX.zip" -d site
-
-          echo "압축 해제 완료"
-          find site -maxdepth 4 -type f
-
-      - name: Verify index.html
-        run: |
-          if [ ! -f "site/jamtalk/index.html" ]; then
-            echo "오류: site/jamtalk/index.html을 찾을 수 없습니다."
+          test -f site/index.html || {
+            echo "index.html not found!"
+            find extracted -maxdepth 3 -type f
             exit 1
-          fi
+          }
 
-      - name: Configure GitHub Pages
+      - name: Setup Pages
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site/jamtalk
+          path: site
 
       - name: Deploy to GitHub Pages
         id: deployment
