@@ -8,7 +8,6 @@ on:
     paths:
       - 'JamTalk-v2.2.7.zip'
       - '.github/workflows/deploy.yml'
-
   workflow_dispatch:
 
 permissions:
@@ -32,29 +31,34 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check ZIP file
+      - name: Check ZIP
         run: |
-          test -f JamTalk-v2.2.7.zip || {
-            echo "JamTalk-v2.2.7.zip not found!"
-            exit 1
-          }
+          test -f JamTalk-v2.2.7.zip
 
-      - name: Extract JamTalk
+      - name: Extract ZIP
         run: |
           mkdir -p extracted site
           unzip -q JamTalk-v2.2.7.zip -d extracted
 
-          if [ -d "extracted/jamtalk" ]; then
-            cp -a extracted/jamtalk/. site/
-          elif [ -d "extracted" ]; then
-            cp -a extracted/. site/
+      - name: Find and copy website
+        run: |
+          INDEX=$(find extracted -type f -path '*/jamtalk/index.html' | head -n 1)
+
+          if [ -z "$INDEX" ]; then
+            INDEX=$(find extracted -type f -name index.html | head -n 1)
           fi
 
-          test -f site/index.html || {
+          if [ -z "$INDEX" ]; then
             echo "index.html not found!"
-            find extracted -maxdepth 3 -type f
+            find extracted -maxdepth 5 -type f
             exit 1
-          }
+          fi
+
+          WEBSITE_DIR=$(dirname "$INDEX")
+          cp -a "$WEBSITE_DIR/." site/
+
+          echo "Website copied from: $WEBSITE_DIR"
+          ls -la site
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -64,6 +68,6 @@ jobs:
         with:
           path: site
 
-      - name: Deploy to GitHub Pages
+      - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
